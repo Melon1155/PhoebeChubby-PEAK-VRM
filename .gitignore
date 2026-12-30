@@ -1,0 +1,10 @@
+# Build & staging artifacts
+**/bin/
+**/obj/
+.vs/
+*.user
+*.suo
+Release/_stage/
+PeakMod/dist/
+Thumbs.db
+.DS_Store
