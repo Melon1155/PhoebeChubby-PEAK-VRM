@@ -53,7 +53,9 @@ MULTIPLAYER:
   in multiplayer lobbies (and you will see theirs)!
 
 CREDITS:
-  - 3D Model (菲比啾比.vrm): 木子恶魔 (MZEM) (VRM 1.0 License - personal non-profit, credit required)
+  - 3D Model (菲比啾比.vrm): 木子恶魔 (MZEM)
+    Source: https://www.aplaybox.com/details/model/sh7esAXBQxR2
+    (VRM 1.0 License - personal non-profit, credit required)
   - Character: Phoebe (菲比) from Wuthering Waves by Kuro Games
   - Mod Code: Melon1155
   - Frameworks: BepInEx 5, Harmony, VRM 1.0 / glTF 2.0
@@ -77,7 +79,9 @@ IN-GAME HOTKEYS:
   F9  - Open tuning menu (scale, brightness, outlines, first-person & multiplayer options)
 
 CREDITS:
-  - 3D Model (菲比啾比.vrm): 木子恶魔 (MZEM) (VRM 1.0 License - personal non-profit, credit required)
+  - 3D Model (菲比啾比.vrm): 木子恶魔 (MZEM)
+    Source: https://www.aplaybox.com/details/model/sh7esAXBQxR2
+    (VRM 1.0 License - personal non-profit, credit required)
   - Character: Phoebe (菲比) from Wuthering Waves by Kuro Games
   - Mod Code: Melon1155
   - Frameworks: BepInEx 5, Harmony, VRM 1.0 / glTF 2.0

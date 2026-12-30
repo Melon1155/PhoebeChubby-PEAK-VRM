@@ -38,7 +38,7 @@ After running PEAK once, edit `<PEAK>\BepInEx\config\com.nazhivka.phoebechubbyvr
 Run `PeakMod\build.ps1` in PowerShell to recompile `PhoebeChubbyPeakMod.dll` and copy it to PEAK's `BepInEx\plugins` folder.
 
 ## Credits
-- **3D Model (`菲比啾比.vrm`)**: **木子恶魔 (MZEM)** — VRM 1.0 License (`personalNonProfit`, credit required). Character **Phoebe (菲比)** from *Wuthering Waves* by **Kuro Games**.
+- **3D Model (`菲比啾比.vrm`)**: **木子恶魔 (MZEM)** — [Aplaybox Model Page](https://www.aplaybox.com/details/model/sh7esAXBQxR2) (VRM 1.0 License: `personalNonProfit`, credit required). Character **Phoebe (菲比)** from *Wuthering Waves* by **Kuro Games**.
 - **Mod Development**: **Melon1155**
 - **Game**: **PEAK** by **Aggro Crab** & **Landfall Games**
 - **Frameworks**: **BepInEx 5**, **Harmony**, **VRM 1.0 / glTF 2.0**

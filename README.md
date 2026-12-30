@@ -25,6 +25,7 @@ Tuned settings (`ModelScale = 2.2`, `ModelBrightness = 0.5`, `OutlineThickness =
 
 ## Credits & Attribution
 - **3D Model (`菲比啾比` / PhoebeChubby VRM)**: Created by **木子恶魔 (MZEM)**
+  - Official model page: https://www.aplaybox.com/details/model/sh7esAXBQxR2
   - Licensed under the [VRM 1.0 License](https://vrm.dev/licenses/1.0/) (`personalNonProfit`, credit required, modification prohibited, redistribution disallowed without author permission).
   - Original character **Phoebe (菲比)** from *Wuthering Waves (鸣潮)* by **Kuro Games**.
 - **Mod Development**: **Melon1155**
