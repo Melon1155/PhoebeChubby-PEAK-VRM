@@ -34,3 +34,8 @@ Tuned settings (`ModelScale = 2.2`, `ModelBrightness = 0.5`, `OutlineThickness =
   - [BepInEx 5](https://github.com/BepInEx/BepInEx) & [Harmony](https://github.com/pardeike/Harmony)
   - [VRM 1.0 Specification](https://vrm.dev/) (VRM Consortium) & [glTF 2.0](https://www.khronos.org/gltf/) (Khronos Group)
 
+## License
+- **Mod Source Code & Scripts (`PeakMod/`)**: Licensed under the [MIT License](LICENSE).
+- **3D Model Assets (`菲比啾比` VRM / FBX / Textures)**: Not covered by the MIT License; all rights remain with **木子恶魔 (MZEM)** under the [VRM 1.0 License](https://vrm.dev/licenses/1.0/) (`personalNonProfit`, credit required).
+
+
