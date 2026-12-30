@@ -7,7 +7,7 @@ Grab a zip from [`Release/`](Release/) (or the GitHub Releases page):
 - **Fresh vanilla PEAK (no BepInEx yet)**: Use `PhoebeChubbyPeakMod_AllInOne_DragIntoPEAK.zip` — extract all contents directly into your `PEAK` folder (next to `PEAK.exe`).
 - **Already have BepInEx 5**: Use `PhoebeChubbyPeakMod_ModOnly_DragIntoPEAK.zip` — drag the `BepInEx` folder into your `PEAK` folder and merge.
 
-Your tuned settings (`ModelScale = 2.2`, `ModelBrightness = 0.5`, `OutlineThickness = 1`, crisp anime Toon shading, MToon outlines, hands-on-hips idle pose, and multiplayer sync) are pre-included!
+Tuned settings (`ModelScale = 2.2`, `ModelBrightness = 0.5`, `OutlineThickness = 1`, crisp anime Toon shading, MToon outlines, hands-on-hips idle pose, and multiplayer sync) are pre-included!
 
 ## In-Game Hotkeys
 | Key | Action |
