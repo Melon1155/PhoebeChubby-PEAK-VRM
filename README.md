@@ -22,3 +22,14 @@ Tuned settings (`ModelScale = 2.2`, `ModelBrightness = 0.5`, `OutlineThickness =
 - `PeakMod/pack.ps1` — Packages the drag-and-drop zips into `Release/`
 - `VRM/菲比啾比.vrm` — Source VRM 1.0 avatar
 - `Release/` — Pre-built drag-and-drop packages ready to share with friends
+
+## Credits & Attribution
+- **3D Model (`菲比啾比` / PhoebeChubby VRM)**: Created by **木子恶魔 (MZEM)**
+  - Licensed under the [VRM 1.0 License](https://vrm.dev/licenses/1.0/) (`personalNonProfit`, credit required, modification prohibited, redistribution disallowed without author permission).
+  - Original character **Phoebe (菲比)** from *Wuthering Waves (鸣潮)* by **Kuro Games**.
+- **Mod Development**: **Melon1155**
+- **Game**: **PEAK** by **Aggro Crab** & **Landfall Games**
+- **Modding Frameworks & Specifications**:
+  - [BepInEx 5](https://github.com/BepInEx/BepInEx) & [Harmony](https://github.com/pardeike/Harmony)
+  - [VRM 1.0 Specification](https://vrm.dev/) (VRM Consortium) & [glTF 2.0](https://www.khronos.org/gltf/) (Khronos Group)
+

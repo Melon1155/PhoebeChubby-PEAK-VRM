@@ -51,6 +51,13 @@ IN-GAME HOTKEYS:
 MULTIPLAYER:
   Friends who also install this mod will automatically see your Phoebe VRM
   in multiplayer lobbies (and you will see theirs)!
+
+CREDITS:
+  - 3D Model (菲比啾比.vrm): 木子恶魔 (MZEM) (VRM 1.0 License - personal non-profit, credit required)
+  - Character: Phoebe (菲比) from Wuthering Waves by Kuro Games
+  - Mod Code: Melon1155
+  - Frameworks: BepInEx 5, Harmony, VRM 1.0 / glTF 2.0
+  - Game: PEAK by Aggro Crab & Landfall Games
 "@
 
 $readmeMod = @"
@@ -68,6 +75,13 @@ IN-GAME HOTKEYS:
   F8  - Toggle Phoebe VRM ON / OFF
   F7  - Cycle facial expressions (Auto, 菲八, happy, angry, sad, relaxed, surprised)
   F9  - Open tuning menu (scale, brightness, outlines, first-person & multiplayer options)
+
+CREDITS:
+  - 3D Model (菲比啾比.vrm): 木子恶魔 (MZEM) (VRM 1.0 License - personal non-profit, credit required)
+  - Character: Phoebe (菲比) from Wuthering Waves by Kuro Games
+  - Mod Code: Melon1155
+  - Frameworks: BepInEx 5, Harmony, VRM 1.0 / glTF 2.0
+  - Game: PEAK by Aggro Crab & Landfall Games
 "@
 
 function Populate-ModFiles($targetRoot, $readmeText) {
