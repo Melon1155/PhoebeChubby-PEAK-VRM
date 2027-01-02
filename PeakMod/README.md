@@ -1,45 +1,21 @@
-# PhoebeChubby VRM Mod for PEAK
+# PhoebeChubby & Nuonuo VRM Mod for PEAK | 《PEAK》菲比啾比 & 弗糯糯 VRM 模组
 
-Standalone BepInEx 5 mod that replaces your PEAK scout character with the **菲比啾比.vrm** (VRM 1.0) avatar—complete with bind-pose auto-calibrated bone retargeting, spring-bone hair/ribbon physics, facial expressions & voice lip-sync, first-person handling, Passport preview support, and Photon multiplayer sync.
+Standalone BepInEx 5 mod that replaces your PEAK scout character with **PhoebeChubby (`菲比啾比.vrm`)** or **Nuonuo (`糯糯.vrm`)**, switchable live inside the `F9` menu with English & 简体中文 UI and per-player Photon multiplayer sync.
 
-## Features
-- **Zero external dependencies**: Built-in glTF 2.0 / VRM 1.0 (and VRM 0.x) loader using PEAK's bundled URP shaders and `Newtonsoft.Json`.
-- **Auto-calibrated bone retargeting**: Reads PEAK's `SkinnedMeshRenderer` bindposes to avoid bone-axis twist and automatically aligns rest poses (A-pose/T-pose) and character height.
-- **VRM 1.0 Spring Bones**: Simulates all 12 hair/ribbon chains with sphere/capsule colliders and warp-safe reset.
-- **Expressions & Voice Lip-Sync**: Auto-blinking, voice chat lip-sync via PEAK's `AnimatedMouth`, automatic reactions (dead/passed out/ragdolled), plus manual expression cycling (including the custom `菲八` expression).
-- **First-Person Friendly**: Head/hair/hat render as `ShadowsOnly` in first-person view so they cast shadows without blocking your camera; body visibility in first-person is toggleable.
-- **Multiplayer Sync**: Friends who also install this mod will see your Phoebe VRM and manual expressions via Photon custom properties.
+## Controls (In-Game Hotkeys) | 游戏内快捷键
+| Key | Action | 功能 |
+|-----|--------|------|
+| `F8` | Toggle VRM Character ON / OFF | 开启 / 关闭 VRM 角色模型 |
+| `F7` | Cycle facial expressions | 切换面部表情 |
+| `F9` | Open live tuning menu (switch Phoebe / Nuonuo, switch EN / 中文, scale, brightness, outlines, first-person & multiplayer options) | 打开设置菜单（切换菲比 / 糯糯、切换语言、调整缩放/亮度/描边等） |
 
-## Controls (In-Game Hotkeys)
-| Key | Action |
-|-----|--------|
-| `F6` | Toggle VRM model ON / OFF |
-| `F7` | Cycle facial expressions (`Auto` → `菲八` → `happy` → `angry` → `sad` → `relaxed` → `surprised`) |
-| `F8` | Reload config & VRM model from disk |
-| `F9` | Toggle first-person body visibility |
+## Rebuilding | 重新编译
+Run `PeakMod\build.ps1 -Install` in PowerShell to recompile `PhoebeChubbyPeakMod.dll` and copy the DLL + all `.vrm` models to PEAK's `BepInEx\plugins\PhoebeChubbyPeakMod\` folder.
+Run `PeakMod\pack.ps1` to generate updated drag-and-drop zips in `Release/`.
 
-## Installation (For Yourself & Friends)
-1. Install **BepInEx 5** for PEAK (`BepInExPack_PEAK`).
-2. Copy the `PhoebeChubbyPeakMod` folder (containing `PhoebeChubbyPeakMod.dll` and `菲比啾比.vrm`) from `PeakMod/dist/BepInEx/plugins/` into `<PEAK>\BepInEx\plugins\`.
-3. Launch PEAK!
-
-## Configuration
-After running PEAK once, edit `<PEAK>\BepInEx\config\com.nazhivka.phoebechubbyvrm.cfg` to adjust:
-- `ModelScale` (default `1.0`)
-- `VerticalOffset` (default `0.0`)
-- `ShowBodyInFirstPerson` (default `true`)
-- `EnableSpringBones` (default `true`)
-- `EnableExpressions` (default `true`)
-- `ApplyToPassportDummy` (default `true`)
-- `EnableMultiplayerSync` (default `true`)
-- `ModelFileName` (default `菲比啾比.vrm` — can be changed to any other `.vrm` file!)
-
-## Rebuilding
-Run `PeakMod\build.ps1` in PowerShell to recompile `PhoebeChubbyPeakMod.dll` and copy it to PEAK's `BepInEx\plugins` folder.
-
-## Credits
-- **3D Model (`菲比啾比.vrm`)**: **木子恶魔 (MZEM)** — [Aplaybox Model Page](https://www.aplaybox.com/details/model/sh7esAXBQxR2) (VRM 1.0 License: `personalNonProfit`, credit required). Character **Phoebe (菲比)** from *Wuthering Waves* by **Kuro Games**.
+## Credits | 鸣谢
+- **3D Model (`菲比啾比.vrm`)**: **木子恶魔 (MZEM)** — [Aplaybox](https://www.aplaybox.com/details/model/sh7esAXBQxR2) (VRM 1.0 License: `personalNonProfit`, credit required).
+- **3D Model (`糯糯.vrm` / `弗糯糯`)**: **木子恶魔 (MZEM)** — [Aplaybox](https://www.aplaybox.com/details/model/83f7B0XUcmoq) (VRM 1.0 License: `personalNonProfit`, credit required).
 - **Mod Development**: **Melon1155**
 - **Game**: **PEAK** by **Aggro Crab** & **Landfall Games**
 - **Frameworks**: **BepInEx 5**, **Harmony**, **VRM 1.0 / glTF 2.0**
-

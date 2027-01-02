@@ -948,8 +948,19 @@ namespace PhoebeChubbyPeakMod
             if (!_vrm.HumanoidBones.TryGetValue("hips", out vrmHips) || vrmHips == null) return;
             if (!_vrm.RestWorldRotations.TryGetValue("hips", out hipsRestRot)) hipsRestRot = Quaternion.identity;
 
-            // Character-aligned basis from current hips orientation
-            Quaternion charRot = vrmHips.rotation * Quaternion.Inverse(hipsRestRot);
+            // Character-aligned basis from current chest/hips orientation so arms follow torso cleanly
+            Transform basisBone = vrmHips;
+            Quaternion basisRestRot = hipsRestRot;
+            Transform vrmChest;
+            Quaternion chestRestRot;
+            if (_vrm.HumanoidBones.TryGetValue("chest", out vrmChest) && vrmChest != null &&
+                _vrm.RestWorldRotations.TryGetValue("chest", out chestRestRot))
+            {
+                basisBone = vrmChest;
+                basisRestRot = chestRestRot;
+            }
+
+            Quaternion charRot = basisBone.rotation * Quaternion.Inverse(basisRestRot);
             Vector3 charRight = charRot * Vector3.right;
             Vector3 charUp = charRot * Vector3.up;
             Vector3 charFwd = charRot * Vector3.forward;
@@ -991,7 +1002,7 @@ namespace PhoebeChubbyPeakMod
             if (!_vrm.RestWorldPositions.TryGetValue(lowerName, out lowerRestPos)) return;
             if (!_vrm.RestWorldPositions.TryGetValue(handName, out handRestPos)) return;
 
-            // Gently relax shoulder toward rest orientation so arms stay symmetrical
+            // Relax shoulder cleanly toward neutral rest orientation so arms stay symmetrical
             Transform shoulderT;
             Quaternion shoulderRestRot;
             if (_vrm.HumanoidBones.TryGetValue(shoulderName, out shoulderT) && shoulderT != null &&
@@ -1010,13 +1021,15 @@ namespace PhoebeChubbyPeakMod
             float lowerLen = (handT.position - lowerT.position).magnitude;
             if (upperLen < 1e-4f || lowerLen < 1e-4f) return;
 
-            // Place mitten neatly on the waist/hip side (proportionally scaled with model scale)
-            Vector3 targetHandPos = hipsPos
-                + charRight * (side * 0.125f * scale)
-                + charUp * (0.045f * scale)
-                + charFwd * (0.025f * scale);
+            // Place WRIST cleanly OUTSIDE Phoebe's waist/dress contour (dress max|X|=0.144 at Y=0.22,
+            // mitten extends 0.057m past wrist with radius 0.036m), slightly forward on the hip
+            // so the mittens kiss the outside of her hips with zero clipping into the dress!
+            Vector3 targetWristPos = hipsPos
+                + charRight * (side * 0.168f * scale)
+                + charUp * (0.038f * scale)
+                + charFwd * (0.038f * scale);
 
-            Vector3 toTarget = targetHandPos - shoulderPos;
+            Vector3 toTarget = targetWristPos - shoulderPos;
             float dist = toTarget.magnitude;
             float minDist = Mathf.Abs(upperLen - lowerLen) + 0.002f * scale;
             float maxDist = (upperLen + lowerLen) - 0.002f * scale;
@@ -1025,8 +1038,8 @@ namespace PhoebeChubbyPeakMod
 
             Vector3 targetDir = toTarget / dist;
 
-            // Pole vector flares the elbow cleanly outward to the side and slightly back
-            Vector3 poleHint = (charRight * side - charFwd * 0.18f + charUp * 0.05f).normalized;
+            // Pole vector flares elbows cleanly outward to the sides and slightly back for a natural akimbo shape
+            Vector3 poleHint = (charRight * (side * 1.0f) - charFwd * 0.28f + charUp * 0.12f).normalized;
             Vector3 bendDir = poleHint - Vector3.Dot(poleHint, targetDir) * targetDir;
             if (bendDir.sqrMagnitude < 1e-5f)
             {
@@ -1050,17 +1063,21 @@ namespace PhoebeChubbyPeakMod
 
             upperT.rotation = Quaternion.Slerp(animUpperRot, ikUpperRot, weight);
 
-            // Compute lower arm IK rotation pointing from actual elbow to hip target
+            // Compute lower arm IK rotation pointing from actual elbow to hip wrist target
             Vector3 restLowerDirInUpper = Quaternion.Inverse(upperRestRot) * (handRestPos - lowerRestPos).normalized;
             Quaternion straightLowerWorld = ikUpperRot * (Quaternion.Inverse(upperRestRot) * lowerRestRot);
             Vector3 straightLowerDir = (ikUpperRot * restLowerDirInUpper).normalized;
-            Vector3 desLowerDir = (targetHandPos - lowerT.position).normalized;
+            Vector3 desLowerDir = (targetWristPos - lowerT.position).normalized;
             Quaternion ikLowerRot = Quaternion.FromToRotation(straightLowerDir, desLowerDir) * straightLowerWorld;
 
             lowerT.rotation = Quaternion.Slerp(animLowerRot, ikLowerRot, weight);
 
-            // Keep mitten naturally aligned with the forearm resting on the hip
-            Quaternion ikHandRot = ikLowerRot * (Quaternion.Inverse(lowerRestRot) * handRestRot);
+            // Aim mitten gently downward & slightly inward along the outer curve of the hip
+            // (so the palm rests against the outside of the hip instead of poking into the torso)
+            Quaternion alignedHandRot = ikLowerRot * (Quaternion.Inverse(lowerRestRot) * handRestRot);
+            Vector3 curHandDir = desLowerDir;
+            Vector3 desHandDir = (-charUp * 0.72f - charRight * (side * 0.45f) + charFwd * 0.52f).normalized;
+            Quaternion ikHandRot = Quaternion.FromToRotation(curHandDir, desHandDir) * alignedHandRot;
             handT.rotation = Quaternion.Slerp(animHandRot, ikHandRot, weight);
         }
 

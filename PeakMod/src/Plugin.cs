@@ -20,7 +20,7 @@ namespace PhoebeChubbyPeakMod
     {
         public const string PluginGuid = "com.nazhivka.peak.phoebechubby";
         public const string PluginName = "PhoebeChubby VRM Character";
-        public const string PluginVersion = "1.0.0";
+        public const string PluginVersion = "1.1.0";
         private const string PhotonPropKey = "PhoebeChubbyVRM";
 
         public static Plugin Instance;
@@ -28,6 +28,7 @@ namespace PhoebeChubbyPeakMod
 
         public static ConfigEntry<bool> CfgEnabled;
         public static ConfigEntry<string> CfgVrmFileName;
+        public static ConfigEntry<string> CfgLanguage;
         public static ConfigEntry<float> CfgModelScale;
         public static ConfigEntry<float> CfgHeightOffset;
         public static ConfigEntry<float> CfgModelBrightness;
@@ -48,13 +49,22 @@ namespace PhoebeChubbyPeakMod
         public static ConfigEntry<string> CfgCycleExpressionKey;
         public static ConfigEntry<string> CfgToggleGuiKey;
 
+        private class CharacterOption
+        {
+            public string FileName;
+            public string FullPath;
+            public string DisplayName;
+        }
+
         private Harmony _harmony;
-        private VrmModelAsset _loadedAsset;
+        private readonly List<CharacterOption> _availableCharacters = new List<CharacterOption>();
         private float _nextSyncCheckTime;
         private bool _guiOpen;
-        private Rect _guiRect = new Rect(24f, 24f, 340f, 565f);
+        private Rect _guiRect = new Rect(24f, 24f, 365f, 655f);
         private string _statusToast = "";
         private float _toastTimer;
+        private Font _cjkFont;
+        private bool _cjkFontInitialized;
 
         private void Awake()
         {
@@ -62,6 +72,7 @@ namespace PhoebeChubbyPeakMod
             Log = Logger;
 
             BindConfigs();
+            RefreshAvailableCharacters();
 
             _harmony = new Harmony(PluginGuid);
             _harmony.PatchAll(Assembly.GetExecutingAssembly());
@@ -88,9 +99,11 @@ namespace PhoebeChubbyPeakMod
         private void BindConfigs()
         {
             CfgEnabled = Config.Bind("General", "Enabled", true,
-                "Enable the PhoebeChubby VRM character model for your scout.");
+                "Enable the VRM character model for your scout.");
             CfgVrmFileName = Config.Bind("General", "VrmFileName", "菲比啾比.vrm",
                 "VRM filename inside this plugin folder (or an absolute path to any VRM 1.0 / 0.x file).");
+            CfgLanguage = Config.Bind("General", "Language", "Auto",
+                "UI language: Auto, en (English), or zh (简体中文).");
 
             CfgModelScale = Config.Bind("Appearance", "ModelScale", 2.2f,
                 "Uniform scale multiplier for the VRM character (fixed default 2.2x).");
@@ -136,20 +149,126 @@ namespace PhoebeChubbyPeakMod
                 "Key to toggle the in-game VRM tuning panel.");
         }
 
+        public void RefreshAvailableCharacters()
+        {
+            _availableCharacters.Clear();
+            HashSet<string> seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+
+            string pluginDir = Path.GetDirectoryName(Info.Location);
+            if (!string.IsNullOrEmpty(pluginDir) && Directory.Exists(pluginDir))
+            {
+                string[] vrms = Directory.GetFiles(pluginDir, "*.vrm", SearchOption.AllDirectories);
+                Array.Sort(vrms, StringComparer.OrdinalIgnoreCase);
+                for (int i = 0; i < vrms.Length; i++)
+                {
+                    string fileName = Path.GetFileName(vrms[i]);
+                    if (seen.Add(fileName))
+                    {
+                        CharacterOption opt = new CharacterOption();
+                        opt.FileName = fileName;
+                        opt.FullPath = vrms[i];
+                        opt.DisplayName = FormatCharacterDisplayName(fileName);
+                        _availableCharacters.Add(opt);
+                    }
+                }
+            }
+
+            // Ensure Phoebe appears first, Nuonuo second, then any other custom VRMs alphabetically
+            _availableCharacters.Sort(CompareCharacterOptions);
+        }
+
+        private static int CompareCharacterOptions(CharacterOption a, CharacterOption b)
+        {
+            int pa = GetCharacterSortPriority(a.FileName);
+            int pb = GetCharacterSortPriority(b.FileName);
+            if (pa != pb) return pa.CompareTo(pb);
+            return string.Compare(a.FileName, b.FileName, StringComparison.OrdinalIgnoreCase);
+        }
+
+        private static int GetCharacterSortPriority(string fileName)
+        {
+            if (string.Equals(fileName, "菲比啾比.vrm", StringComparison.OrdinalIgnoreCase)) return 0;
+            if (string.Equals(fileName, "糯糯.vrm", StringComparison.OrdinalIgnoreCase)) return 1;
+            return 2;
+        }
+
+        private static bool IsChinese()
+        {
+            string lang = CfgLanguage != null ? CfgLanguage.Value : "Auto";
+            if (string.Equals(lang, "zh", StringComparison.OrdinalIgnoreCase) ||
+                string.Equals(lang, "cn", StringComparison.OrdinalIgnoreCase) ||
+                string.Equals(lang, "zh-CN", StringComparison.OrdinalIgnoreCase))
+            {
+                return true;
+            }
+            if (string.Equals(lang, "en", StringComparison.OrdinalIgnoreCase))
+            {
+                return false;
+            }
+            SystemLanguage sysLang = Application.systemLanguage;
+            return sysLang == SystemLanguage.Chinese ||
+                   sysLang == SystemLanguage.ChineseSimplified ||
+                   sysLang == SystemLanguage.ChineseTraditional;
+        }
+
+        private static string L(string en, string zh)
+        {
+            return IsChinese() ? zh : en;
+        }
+
+        private static string FormatExpressionName(string raw)
+        {
+            if (string.IsNullOrEmpty(raw)) return L("Auto", "自动");
+            if (!IsChinese()) return raw;
+            if (string.Equals(raw, "Auto", StringComparison.OrdinalIgnoreCase)) return "自动";
+            if (string.Equals(raw, "happy", StringComparison.OrdinalIgnoreCase)) return "开心";
+            if (string.Equals(raw, "angry", StringComparison.OrdinalIgnoreCase)) return "生气";
+            if (string.Equals(raw, "sad", StringComparison.OrdinalIgnoreCase)) return "难过";
+            if (string.Equals(raw, "relaxed", StringComparison.OrdinalIgnoreCase)) return "放松";
+            if (string.Equals(raw, "surprised", StringComparison.OrdinalIgnoreCase)) return "惊讶";
+            if (string.Equals(raw, "star eyes", StringComparison.OrdinalIgnoreCase)) return "星星眼";
+            return raw;
+        }
+
+        private static string FormatCharacterDisplayName(string fileName)
+        {
+            if (string.Equals(fileName, "菲比啾比.vrm", StringComparison.OrdinalIgnoreCase))
+                return IsChinese() ? "菲比啾比 (Phoebe)" : "Phoebe (菲比)";
+            if (string.Equals(fileName, "糯糯.vrm", StringComparison.OrdinalIgnoreCase))
+                return IsChinese() ? "弗糯糯 (Nuonuo)" : "Nuonuo (糯糯)";
+            return Path.GetFileNameWithoutExtension(fileName);
+        }
+
+        public void SelectCharacter(string fileName)
+        {
+            if (string.IsNullOrEmpty(fileName)) return;
+            CfgVrmFileName.Value = fileName;
+            Config.Save();
+            PublishLocalPhotonState();
+            RefreshAllCharacters();
+            RefreshPassportDummies();
+            ShowToast(L("Character: ", "已切换角色: ") + FormatCharacterDisplayName(fileName));
+        }
+
         public VrmModelAsset GetOrLoadVrmAsset()
         {
-            if (_loadedAsset != null) return _loadedAsset;
+            return GetOrLoadVrmAsset(CfgVrmFileName.Value);
+        }
 
-            string rawPath = CfgVrmFileName.Value;
-            string resolved = ResolveVrmPath(rawPath);
+        public VrmModelAsset GetOrLoadVrmAsset(string requestedNameOrPath)
+        {
+            string resolved = ResolveVrmPath(requestedNameOrPath);
+            if (string.IsNullOrEmpty(resolved) && !string.Equals(requestedNameOrPath, CfgVrmFileName.Value, StringComparison.OrdinalIgnoreCase))
+            {
+                resolved = ResolveVrmPath(CfgVrmFileName.Value);
+            }
             if (string.IsNullOrEmpty(resolved))
             {
-                Log.LogError("[PhoebeChubby] Could not locate VRM file '" + rawPath + "'. Place 菲比啾比.vrm next to PhoebeChubbyPeakMod.dll.");
+                Log.LogError("[PhoebeChubby] Could not locate VRM file '" + requestedNameOrPath + "'. Place .vrm files next to PhoebeChubbyPeakMod.dll.");
                 return null;
             }
 
-            _loadedAsset = VrmLoader.LoadAsset(resolved);
-            return _loadedAsset;
+            return VrmLoader.LoadAsset(resolved);
         }
 
         private string ResolveVrmPath(string configured)
@@ -164,10 +283,18 @@ namespace PhoebeChubbyPeakMod
             string subVrm = Path.Combine(Path.Combine(pluginDir, "VRM"), configured);
             if (File.Exists(subVrm)) return subVrm;
 
-            if (Directory.Exists(pluginDir))
+            string justName = Path.GetFileName(configured);
+            if (!string.IsNullOrEmpty(justName) && Directory.Exists(pluginDir))
             {
-                string[] vrms = Directory.GetFiles(pluginDir, "*.vrm", SearchOption.AllDirectories);
-                if (vrms.Length > 0) return vrms[0];
+                string[] allVrms = Directory.GetFiles(pluginDir, "*.vrm", SearchOption.AllDirectories);
+                for (int i = 0; i < allVrms.Length; i++)
+                {
+                    if (string.Equals(Path.GetFileName(allVrms[i]), justName, StringComparison.OrdinalIgnoreCase))
+                    {
+                        return allVrms[i];
+                    }
+                }
+                if (allVrms.Length > 0) return allVrms[0];
             }
 
             return null;
@@ -206,7 +333,7 @@ namespace PhoebeChubbyPeakMod
                 PublishLocalPhotonState();
                 RefreshAllCharacters();
                 RefreshPassportDummies();
-                ShowToast("Phoebe VRM: " + (CfgEnabled.Value ? "ON" : "OFF"));
+                ShowToast(L("VRM Character: ", "VRM 模型: ") + (CfgEnabled.Value ? L("ON", "开启") : L("OFF", "关闭")));
             }
 
             if (WasKeyPressed(kb, CfgCycleExpressionKey.Value))
@@ -217,7 +344,7 @@ namespace PhoebeChubbyPeakMod
                     if (ctrl != null && ctrl.IsActive)
                     {
                         string expr = ctrl.Expressions.CycleManualExpression();
-                        ShowToast("Expression: " + expr);
+                        ShowToast(L("Expression: ", "表情: ") + FormatExpressionName(expr));
                     }
                 }
             }
@@ -225,6 +352,10 @@ namespace PhoebeChubbyPeakMod
             if (WasKeyPressed(kb, CfgToggleGuiKey.Value))
             {
                 _guiOpen = !_guiOpen;
+                if (_guiOpen)
+                {
+                    RefreshAvailableCharacters();
+                }
             }
         }
 
@@ -255,12 +386,21 @@ namespace PhoebeChubbyPeakMod
             if (!PhotonNetwork.InRoom || PhotonNetwork.LocalPlayer == null) return;
 
             Hashtable props = new Hashtable();
-            props[PhotonPropKey] = CfgEnabled.Value ? "1" : "0";
+            if (CfgEnabled.Value)
+            {
+                string fileName = Path.GetFileName(CfgVrmFileName.Value ?? "菲比啾比.vrm");
+                props[PhotonPropKey] = "1|" + fileName;
+            }
+            else
+            {
+                props[PhotonPropKey] = "0";
+            }
             PhotonNetwork.LocalPlayer.SetCustomProperties(props, null, null);
         }
 
-        public bool ShouldCharacterUseVrm(Character ch)
+        public bool TryResolveCharacterVrm(Character ch, out string requestedFileName)
         {
+            requestedFileName = CfgVrmFileName.Value;
             if (ch == null || ch.isBot || ch.isScoutmaster) return false;
             if (CfgReplaceAllPlayersLocally.Value) return CfgEnabled.Value;
 
@@ -277,7 +417,19 @@ namespace PhoebeChubbyPeakMod
                 object val;
                 if (pv.Owner.CustomProperties.TryGetValue(PhotonPropKey, out val) && val != null)
                 {
-                    return string.Equals(val.ToString(), "1", StringComparison.Ordinal);
+                    string s = val.ToString();
+                    if (string.Equals(s, "1", StringComparison.Ordinal))
+                    {
+                        requestedFileName = "菲比啾比.vrm";
+                        return true;
+                    }
+                    if (s.StartsWith("1|", StringComparison.Ordinal))
+                    {
+                        string remoteName = s.Substring(2).Trim();
+                        requestedFileName = string.IsNullOrEmpty(remoteName) ? "菲比啾比.vrm" : remoteName;
+                        return true;
+                    }
+                    return false;
                 }
             }
             return false;
@@ -287,7 +439,8 @@ namespace PhoebeChubbyPeakMod
         {
             if (ch == null || ch.isBot || ch.isScoutmaster) return;
 
-            bool wantVrm = ShouldCharacterUseVrm(ch);
+            string requestedFileName;
+            bool wantVrm = TryResolveCharacterVrm(ch, out requestedFileName);
             VrmAvatarController ctrl = ch.GetComponent<VrmAvatarController>();
 
             if (!wantVrm)
@@ -299,7 +452,7 @@ namespace PhoebeChubbyPeakMod
                 return;
             }
 
-            VrmModelAsset asset = GetOrLoadVrmAsset();
+            VrmModelAsset asset = GetOrLoadVrmAsset(requestedFileName);
             if (asset == null) return;
 
             if (ctrl == null)
@@ -355,25 +508,87 @@ namespace PhoebeChubbyPeakMod
             }
         }
 
+        private void EnsureCjkFont()
+        {
+            if (_cjkFontInitialized) return;
+            _cjkFontInitialized = true;
+            try
+            {
+                _cjkFont = Font.CreateDynamicFontFromOSFont(
+                    new string[] { "Microsoft YaHei UI", "Microsoft YaHei", "SimHei", "PingFang SC", "Noto Sans CJK SC", "Arial" },
+                    14);
+            }
+            catch
+            {
+                _cjkFont = null;
+            }
+        }
+
         private void OnGUI()
         {
-            if (_toastTimer > 0f && !string.IsNullOrEmpty(_statusToast))
+            bool hasToast = _toastTimer > 0f && !string.IsNullOrEmpty(_statusToast);
+            if (!hasToast && !_guiOpen) return;
+
+            EnsureCjkFont();
+            Font prevFont = GUI.skin.font;
+            if (_cjkFont != null)
             {
-                GUIStyle toastStyle = new GUIStyle(GUI.skin.box);
-                toastStyle.fontSize = 15;
-                toastStyle.alignment = TextAnchor.MiddleCenter;
-                GUI.Box(new Rect(Screen.width * 0.5f - 150f, 24f, 300f, 34f), _statusToast, toastStyle);
+                GUI.skin.font = _cjkFont;
             }
 
-            if (!_guiOpen) return;
-            _guiRect = GUI.Window(778891, _guiRect, DrawTuningWindow, "PhoebeChubby VRM (" + CfgToggleGuiKey.Value + ")");
+            try
+            {
+                if (hasToast)
+                {
+                    GUIStyle toastStyle = new GUIStyle(GUI.skin.box);
+                    toastStyle.fontSize = 15;
+                    toastStyle.alignment = TextAnchor.MiddleCenter;
+                    if (_cjkFont != null) toastStyle.font = _cjkFont;
+                    GUI.Box(new Rect(Screen.width * 0.5f - 170f, 24f, 340f, 36f), _statusToast, toastStyle);
+                }
+
+                if (_guiOpen)
+                {
+                    string title = L("VRM Character Menu (", "VRM 角色设置 (") + CfgToggleGuiKey.Value + ")";
+                    _guiRect = GUI.Window(778891, _guiRect, DrawTuningWindow, title);
+                }
+            }
+            finally
+            {
+                GUI.skin.font = prevFont;
+            }
         }
 
         private void DrawTuningWindow(int id)
         {
             GUILayout.BeginVertical();
 
-            bool en = GUILayout.Toggle(CfgEnabled.Value, " Enable Phoebe VRM (" + CfgToggleModelKey.Value + ")");
+            // Language switcher row
+            GUILayout.BeginHorizontal();
+            GUILayout.Label(L("Language:", "语言 / Language:"));
+            bool zh = IsChinese();
+            Color savedBg = GUI.backgroundColor;
+
+            GUI.backgroundColor = !zh ? new Color(0.45f, 0.75f, 0.95f, 1f) : savedBg;
+            if (GUILayout.Button("English", GUILayout.Width(80f)))
+            {
+                CfgLanguage.Value = "en";
+                Config.Save();
+                RefreshAvailableCharacters();
+            }
+
+            GUI.backgroundColor = zh ? new Color(0.45f, 0.75f, 0.95f, 1f) : savedBg;
+            if (GUILayout.Button("简体中文", GUILayout.Width(80f)))
+            {
+                CfgLanguage.Value = "zh";
+                Config.Save();
+                RefreshAvailableCharacters();
+            }
+            GUI.backgroundColor = savedBg;
+            GUILayout.EndHorizontal();
+
+            GUILayout.Space(4f);
+            bool en = GUILayout.Toggle(CfgEnabled.Value, L(" Enable VRM Character (", " 启用 VRM 角色模型 (") + CfgToggleModelKey.Value + ")");
             if (en != CfgEnabled.Value)
             {
                 CfgEnabled.Value = en;
@@ -383,32 +598,75 @@ namespace PhoebeChubbyPeakMod
             }
 
             GUILayout.Space(6f);
-            GUILayout.Label(string.Format("Scale: {0:F2}x", CfgModelScale.Value));
+            GUILayout.Label(L("Character:", "选择角色:"));
+            if (_availableCharacters.Count == 0)
+            {
+                RefreshAvailableCharacters();
+            }
+            string currentFile = Path.GetFileName(CfgVrmFileName.Value ?? "");
+            for (int i = 0; i < _availableCharacters.Count; i += 2)
+            {
+                GUILayout.BeginHorizontal();
+                for (int j = i; j < i + 2 && j < _availableCharacters.Count; j++)
+                {
+                    CharacterOption opt = _availableCharacters[j];
+                    bool isSelected = string.Equals(currentFile, opt.FileName, StringComparison.OrdinalIgnoreCase);
+                    Color prevBg = GUI.backgroundColor;
+                    if (isSelected)
+                    {
+                        GUI.backgroundColor = new Color(0.45f, 0.85f, 0.55f, 1f);
+                    }
+                    string disp = FormatCharacterDisplayName(opt.FileName);
+                    string label = isSelected ? ("[x] " + disp) : disp;
+                    if (GUILayout.Button(label))
+                    {
+                        if (!isSelected)
+                        {
+                            SelectCharacter(opt.FileName);
+                        }
+                    }
+                    GUI.backgroundColor = prevBg;
+                }
+                GUILayout.EndHorizontal();
+            }
+
+            GUILayout.Space(6f);
+            GUILayout.Label(string.Format(L("Scale: {0:F2}x", "模型缩放: {0:F2}x"), CfgModelScale.Value));
             CfgModelScale.Value = GUILayout.HorizontalSlider(CfgModelScale.Value, 0.6f, 3.0f);
 
-            GUILayout.Label(string.Format("Height Offset: {0:F2}m", CfgHeightOffset.Value));
+            GUILayout.Label(string.Format(L("Height Offset: {0:F2}m", "高度偏移: {0:F2}m"), CfgHeightOffset.Value));
             CfgHeightOffset.Value = GUILayout.HorizontalSlider(CfgHeightOffset.Value, -0.5f, 0.5f);
 
-            GUILayout.Label(string.Format("Brightness: {0:F2}x", CfgModelBrightness.Value));
+            GUILayout.Label(string.Format(L("Brightness: {0:F2}x", "模型亮度: {0:F2}x"), CfgModelBrightness.Value));
             CfgModelBrightness.Value = GUILayout.HorizontalSlider(CfgModelBrightness.Value, 0.25f, 1.30f);
 
-            CfgToonFlatShading.Value = GUILayout.Toggle(CfgToonFlatShading.Value, " Crisp Anime Flat Shading (No Muddy Shadows)");
-            CfgEnableOutlines.Value = GUILayout.Toggle(CfgEnableOutlines.Value, " Anime MToon Ink Outlines");
+            CfgToonFlatShading.Value = GUILayout.Toggle(CfgToonFlatShading.Value,
+                L(" Crisp Anime Flat Shading (No Muddy Shadows)", " 清爽二次元平涂着色（无脏阴影）"));
+            CfgEnableOutlines.Value = GUILayout.Toggle(CfgEnableOutlines.Value,
+                L(" Anime MToon Ink Outlines", " 二次元 MToon 描边"));
             if (CfgEnableOutlines.Value)
             {
-                GUILayout.Label(string.Format("Outline Thickness: {0:F2}x", CfgOutlineScale.Value));
+                GUILayout.Label(string.Format(L("Outline Thickness: {0:F2}x", "描边粗细: {0:F2}x"), CfgOutlineScale.Value));
                 CfgOutlineScale.Value = GUILayout.HorizontalSlider(CfgOutlineScale.Value, 0.0f, 2.0f);
             }
 
-            CfgAnchorFeetToGround.Value = GUILayout.Toggle(CfgAnchorFeetToGround.Value, " Anchor Feet to Ground");
-            CfgHideHeadInFirstPerson.Value = GUILayout.Toggle(CfgHideHeadInFirstPerson.Value, " Hide Head in 1st Person (Shadow Only)");
-            CfgHideTorsoInFirstPerson.Value = GUILayout.Toggle(CfgHideTorsoInFirstPerson.Value, " Hide Torso in 1st Person (Keep Arms & Legs)");
-            CfgHideLimbsInFirstPerson.Value = GUILayout.Toggle(CfgHideLimbsInFirstPerson.Value, " Hide Arms & Legs in 1st Person");
-            CfgEnableSpringBones.Value = GUILayout.Toggle(CfgEnableSpringBones.Value, " Hair / Ribbon Spring Bones");
-            CfgEnableExpressions.Value = GUILayout.Toggle(CfgEnableExpressions.Value, " Blink + Voice Lip-Sync + Reactions");
-            CfgHandsOnHipsWhenIdle.Value = GUILayout.Toggle(CfgHandsOnHipsWhenIdle.Value, " Hands on Hips When Stationary");
+            CfgAnchorFeetToGround.Value = GUILayout.Toggle(CfgAnchorFeetToGround.Value,
+                L(" Anchor Feet to Ground", " 脚部贴地对齐"));
+            CfgHideHeadInFirstPerson.Value = GUILayout.Toggle(CfgHideHeadInFirstPerson.Value,
+                L(" Hide Head in 1st Person (Shadow Only)", " 第一人称隐藏头部（保留阴影与镜中显示）"));
+            CfgHideTorsoInFirstPerson.Value = GUILayout.Toggle(CfgHideTorsoInFirstPerson.Value,
+                L(" Hide Torso in 1st Person (Keep Arms & Legs)", " 第一人称隐藏躯干（保留手臂和双腿）"));
+            CfgHideLimbsInFirstPerson.Value = GUILayout.Toggle(CfgHideLimbsInFirstPerson.Value,
+                L(" Hide Arms & Legs in 1st Person", " 第一人称隐藏手臂和双腿"));
+            CfgEnableSpringBones.Value = GUILayout.Toggle(CfgEnableSpringBones.Value,
+                L(" Hair / Ribbon Spring Bones", " 头发 / 飘带物理动骨"));
+            CfgEnableExpressions.Value = GUILayout.Toggle(CfgEnableExpressions.Value,
+                L(" Blink + Voice Lip-Sync + Reactions", " 自动眨眼 + 语音口型 + 状态表情"));
+            CfgHandsOnHipsWhenIdle.Value = GUILayout.Toggle(CfgHandsOnHipsWhenIdle.Value,
+                L(" Hands on Hips When Stationary", " 站立不动时自动叉腰"));
 
-            bool sync = GUILayout.Toggle(CfgMultiplayerSync.Value, " Multiplayer Sync (Friends w/ Mod)");
+            bool sync = GUILayout.Toggle(CfgMultiplayerSync.Value,
+                L(" Multiplayer Sync (Friends w/ Mod)", " 联机同步（好友装同款 Mod 可互相看见）"));
             if (sync != CfgMultiplayerSync.Value)
             {
                 CfgMultiplayerSync.Value = sync;
@@ -416,7 +674,8 @@ namespace PhoebeChubbyPeakMod
                 RefreshAllCharacters();
             }
 
-            bool all = GUILayout.Toggle(CfgReplaceAllPlayersLocally.Value, " Replace ALL Players Locally");
+            bool all = GUILayout.Toggle(CfgReplaceAllPlayersLocally.Value,
+                L(" Replace ALL Players Locally", " 本地将所有玩家替换为当前角色"));
             if (all != CfgReplaceAllPlayersLocally.Value)
             {
                 CfgReplaceAllPlayersLocally.Value = all;
@@ -429,16 +688,20 @@ namespace PhoebeChubbyPeakMod
                 VrmAvatarController ctrl = Character.localCharacter.GetComponent<VrmAvatarController>();
                 if (ctrl != null && ctrl.IsActive)
                 {
-                    if (GUILayout.Button("Expression: " + ctrl.Expressions.CurrentManualExpressionName + " (" + CfgCycleExpressionKey.Value + ")"))
+                    string exprLabel = L("Expression: ", "当前表情: ") +
+                        FormatExpressionName(ctrl.Expressions.CurrentManualExpressionName) +
+                        " (" + CfgCycleExpressionKey.Value + ")";
+                    if (GUILayout.Button(exprLabel))
                     {
-                        ctrl.Expressions.CycleManualExpression();
+                        string next = ctrl.Expressions.CycleManualExpression();
+                        ShowToast(L("Expression: ", "表情: ") + FormatExpressionName(next));
                     }
                 }
             }
 
             GUILayout.Space(4f);
             GUILayout.BeginHorizontal();
-            if (GUILayout.Button("Reset Defaults"))
+            if (GUILayout.Button(L("Reset Defaults", "恢复默认")))
             {
                 CfgModelScale.Value = 2.2f;
                 CfgHeightOffset.Value = 0.0f;
@@ -447,7 +710,7 @@ namespace PhoebeChubbyPeakMod
                 CfgEnableOutlines.Value = true;
                 CfgOutlineScale.Value = 0.85f;
             }
-            if (GUILayout.Button("Close"))
+            if (GUILayout.Button(L("Close", "关闭")))
             {
                 _guiOpen = false;
             }

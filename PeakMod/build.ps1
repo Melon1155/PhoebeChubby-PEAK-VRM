@@ -83,10 +83,13 @@ if ($LASTEXITCODE -ne 0) {
     throw "Compilation failed with exit code $LASTEXITCODE"
 }
 
-$vrmSrc = Join-Path $workspaceDir "VRM\菲比啾比.vrm"
-if (Test-Path $vrmSrc) {
-    Copy-Item -Force $vrmSrc (Join-Path $distDir "菲比啾比.vrm")
-    Write-Host "Copied VRM asset to $distDir"
+$vrmDir = Join-Path $workspaceDir "VRM"
+if (Test-Path $vrmDir) {
+    $vrmFiles = Get-ChildItem -Path $vrmDir -Filter "*.vrm"
+    foreach ($vf in $vrmFiles) {
+        Copy-Item -Force $vf.FullName (Join-Path $distDir $vf.Name)
+        Write-Host "Copied VRM asset '$($vf.Name)' to $distDir"
+    }
 }
 
 Write-Host "Build succeeded: $outDll"

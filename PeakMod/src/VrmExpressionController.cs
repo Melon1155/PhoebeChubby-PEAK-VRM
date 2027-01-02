@@ -61,7 +61,9 @@ namespace PhoebeChubbyPeakMod
                 {
                     ExpressionBlueprint eb = vrm.Asset.Expressions[i];
                     _exprByName[eb.Name] = eb;
-                    if (eb.IsCustom)
+                    bool hasEffect = (eb.MorphBinds != null && eb.MorphBinds.Count > 0)
+                        || (eb.MaterialColorBinds != null && eb.MaterialColorBinds.Count > 0);
+                    if (eb.IsCustom && hasEffect)
                     {
                         _selectableNames.Add(eb.Name);
                     }
@@ -70,9 +72,15 @@ namespace PhoebeChubbyPeakMod
                 string[] emotionPresets = new string[] { "happy", "angry", "sad", "relaxed", "surprised" };
                 for (int i = 0; i < emotionPresets.Length; i++)
                 {
-                    if (_exprByName.ContainsKey(emotionPresets[i]))
+                    ExpressionBlueprint eb;
+                    if (_exprByName.TryGetValue(emotionPresets[i], out eb))
                     {
-                        _selectableNames.Add(emotionPresets[i]);
+                        bool hasEffect = (eb.MorphBinds != null && eb.MorphBinds.Count > 0)
+                            || (eb.MaterialColorBinds != null && eb.MaterialColorBinds.Count > 0);
+                        if (hasEffect)
+                        {
+                            _selectableNames.Add(emotionPresets[i]);
+                        }
                     }
                 }
             }
