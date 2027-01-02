@@ -1,5 +1,5 @@
 ﻿param(
-    [string]$PeakDir = "D:\SteamLibrary\steamapps\common\PEAK",
+    [string]$PeakDir = $(if ($env:PEAK_DIR) { $env:PEAK_DIR } else { "D:\SteamLibrary\steamapps\common\PEAK" }),
     [switch]$Install
 )
 
@@ -12,13 +12,7 @@ $distDir = Join-Path $scriptDir "dist\PhoebeChubbyPeakMod"
 
 $managedDir = Join-Path $PeakDir "PEAK_Data\Managed"
 if (-not (Test-Path $managedDir)) {
-    $stagingManaged = "D:\SteamLibrary\steamapps\downloading\3527290\PEAK_Data\Managed"
-    if (Test-Path $stagingManaged) {
-        $managedDir = $stagingManaged
-        Write-Host "Using Steam staging Managed folder: $managedDir"
-    } else {
-        throw "Could not find PEAK_Data\Managed under '$PeakDir' or Steam staging folder."
-    }
+    throw "Could not find PEAK_Data\Managed under '$PeakDir'. Pass -PeakDir <your PEAK folder> or set the PEAK_DIR environment variable."
 }
 
 $bepCoreDir = Join-Path $PeakDir "BepInEx\core"

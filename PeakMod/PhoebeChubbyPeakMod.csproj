@@ -3,7 +3,7 @@
     <TargetFramework>netstandard2.1</TargetFramework>
     <AssemblyName>PhoebeChubbyPeakMod</AssemblyName>
     <RootNamespace>PhoebeChubbyPeakMod</RootNamespace>
-    <LangVersion>latest</LangVersion>
+    <LangVersion>5</LangVersion><!-- build.ps1 compiles with the .NET Framework csc.exe, which only supports C# 5 -->
     <AllowUnsafeBlocks>false</AllowUnsafeBlocks>
     <PeakGameDir Condition="'$(PeakGameDir)' == ''">D:\SteamLibrary\steamapps\common\PEAK</PeakGameDir>
     <PeakManagedDir>$(PeakGameDir)\PEAK_Data\Managed</PeakManagedDir>

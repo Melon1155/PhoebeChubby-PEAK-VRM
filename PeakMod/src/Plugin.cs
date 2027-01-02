@@ -20,7 +20,7 @@ namespace PhoebeChubbyPeakMod
     {
         public const string PluginGuid = "com.nazhivka.peak.phoebechubby";
         public const string PluginName = "PhoebeChubby VRM Character";
-        public const string PluginVersion = "1.1.0";
+        public const string PluginVersion = "1.2.0";
         private const string PhotonPropKey = "PhoebeChubbyVRM";
 
         public static Plugin Instance;
@@ -49,6 +49,8 @@ namespace PhoebeChubbyPeakMod
         public static ConfigEntry<string> CfgCycleExpressionKey;
         public static ConfigEntry<string> CfgToggleGuiKey;
 
+        public const string DefaultVrmFileName = "菲比啾比.vrm";
+
         private class CharacterOption
         {
             public string FileName;
@@ -56,8 +58,30 @@ namespace PhoebeChubbyPeakMod
             public string DisplayName;
         }
 
+        /// <summary>Bundled characters: menu sort order and display names. Unknown VRMs sort after these.</summary>
+        private class KnownCharacter
+        {
+            public string FileName;
+            public string EnglishName;
+            public string ChineseName;
+
+            public KnownCharacter(string fileName, string englishName, string chineseName)
+            {
+                FileName = fileName;
+                EnglishName = englishName;
+                ChineseName = chineseName;
+            }
+        }
+
+        private static readonly KnownCharacter[] KnownCharacters = new KnownCharacter[]
+        {
+            new KnownCharacter(DefaultVrmFileName, "Phoebe (菲比)", "菲比啾比 (Phoebe)"),
+            new KnownCharacter("糯糯.vrm", "Nuonuo (糯糯)", "弗糯糯 (Nuonuo)"),
+        };
+
         private Harmony _harmony;
         private readonly List<CharacterOption> _availableCharacters = new List<CharacterOption>();
+        private readonly HashSet<string> _loggedVrmFallbacks = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         private float _nextSyncCheckTime;
         private bool _guiOpen;
         private Rect _guiRect = new Rect(24f, 24f, 365f, 655f);
@@ -88,6 +112,7 @@ namespace PhoebeChubbyPeakMod
 
         private void OnDestroy()
         {
+            SetGuiOpen(false);
             SceneManager.sceneLoaded -= OnSceneLoaded;
             PhotonNetwork.RemoveCallbackTarget(this);
             if (_harmony != null)
@@ -100,23 +125,27 @@ namespace PhoebeChubbyPeakMod
         {
             CfgEnabled = Config.Bind("General", "Enabled", true,
                 "Enable the VRM character model for your scout.");
-            CfgVrmFileName = Config.Bind("General", "VrmFileName", "菲比啾比.vrm",
+            CfgVrmFileName = Config.Bind("General", "VrmFileName", DefaultVrmFileName,
                 "VRM filename inside this plugin folder (or an absolute path to any VRM 1.0 / 0.x file).");
             CfgLanguage = Config.Bind("General", "Language", "Auto",
                 "UI language: Auto, en (English), or zh (简体中文).");
 
-            CfgModelScale = Config.Bind("Appearance", "ModelScale", 2.2f,
-                "Uniform scale multiplier for the VRM character (fixed default 2.2x).");
+            CfgModelScale = Config.Bind("Appearance", "ModelScale", 2.0f,
+                new ConfigDescription("Uniform scale multiplier for the VRM character.",
+                    new AcceptableValueRange<float>(0.6f, 3.0f)));
             CfgHeightOffset = Config.Bind("Appearance", "HeightOffset", 0.0f,
-                "Vertical offset in meters to fine-tune foot placement.");
+                new ConfigDescription("Vertical offset in meters to fine-tune foot placement.",
+                    new AcceptableValueRange<float>(-0.5f, 0.5f)));
             CfgModelBrightness = Config.Bind("Appearance", "ModelBrightness", 0.50f,
-                "Albedo brightness multiplier so anime VRM textures look crisp without bloom blowout (fixed default 0.50x).");
+                new ConfigDescription("Albedo brightness multiplier so anime VRM textures look crisp without bloom blowout.",
+                    new AcceptableValueRange<float>(0.25f, 1.30f)));
             CfgToonFlatShading = Config.Bind("Appearance", "ToonFlatShading", true,
                 "Use crisp flat anime Toon shading (matches 2D illustration style without muddy PBR shadows).");
             CfgEnableOutlines = Config.Bind("Appearance", "EnableOutlines", true,
                 "Render MToon dark ink outlines around the character using the VRM's built-in outline settings & masks.");
-            CfgOutlineScale = Config.Bind("Appearance", "OutlineThickness", 0.85f,
-                "Multiplier for MToon outline thickness (0.0 to 2.0).");
+            CfgOutlineScale = Config.Bind("Appearance", "OutlineThickness", 1.0f,
+                new ConfigDescription("Multiplier for MToon outline thickness.",
+                    new AcceptableValueRange<float>(0.0f, 2.0f)));
             CfgAnchorFeetToGround = Config.Bind("Appearance", "AnchorFeetToGround", true,
                 "Shift chibi hips down when upright so feet plant on the ground instead of floating.");
 
@@ -125,21 +154,21 @@ namespace PhoebeChubbyPeakMod
             CfgHideTorsoInFirstPerson = Config.Bind("FirstPerson", "HideTorsoInFirstPerson", true,
                 "Render main torso/collar/ribbons as ShadowsOnly in first-person so only arms and legs are visible (still visible in mirrors).");
             CfgHideLimbsInFirstPerson = Config.Bind("FirstPerson", "HideLimbsInFirstPerson", false,
-                "Also hide arms and legs in first-person (off by default so you can see Phoebe's arms and legs).");
+                "Also hide arms and legs in first-person (off by default so you can see your character's arms and legs).");
 
             CfgEnableSpringBones = Config.Bind("Animation", "EnableSpringBones", true,
                 "Simulate VRM 1.0 hair and ribbon spring-bone physics.");
             CfgEnableExpressions = Config.Bind("Animation", "EnableExpressions", true,
                 "Enable automatic blinking, voice chat lip-sync, and gameplay facial reactions.");
             CfgHandsOnHipsWhenIdle = Config.Bind("Animation", "HandsOnHipsWhenIdle", true,
-                "Put Phoebe's hands on her hips when standing stationary (empty-handed).");
+                "Put the character's hands on their hips when standing stationary (empty-handed).");
 
             CfgMultiplayerSync = Config.Bind("Multiplayer", "MultiplayerSync", true,
-                "Sync your VRM state via Photon CustomProperties so friends with this mod see Phoebe too.");
+                "Sync your VRM state via Photon CustomProperties so friends with this mod see your chosen character.");
             CfgReplaceAllPlayersLocally = Config.Bind("Multiplayer", "ReplaceAllPlayersLocally", false,
-                "Force every player scout to appear as Phoebe on your screen.");
+                "Force every player scout to appear as your selected character on your screen.");
             CfgReplacePassportDummy = Config.Bind("Appearance", "ReplacePassportDummy", true,
-                "Also show Phoebe in the Passport customization preview.");
+                "Also show your selected character in the Passport customization preview.");
 
             CfgToggleModelKey = Config.Bind("Hotkeys", "ToggleModelKey", "F8",
                 "Key to toggle the VRM character on/off.");
@@ -187,9 +216,11 @@ namespace PhoebeChubbyPeakMod
 
         private static int GetCharacterSortPriority(string fileName)
         {
-            if (string.Equals(fileName, "菲比啾比.vrm", StringComparison.OrdinalIgnoreCase)) return 0;
-            if (string.Equals(fileName, "糯糯.vrm", StringComparison.OrdinalIgnoreCase)) return 1;
-            return 2;
+            for (int i = 0; i < KnownCharacters.Length; i++)
+            {
+                if (string.Equals(fileName, KnownCharacters[i].FileName, StringComparison.OrdinalIgnoreCase)) return i;
+            }
+            return KnownCharacters.Length;
         }
 
         private static bool IsChinese()
@@ -232,10 +263,12 @@ namespace PhoebeChubbyPeakMod
 
         private static string FormatCharacterDisplayName(string fileName)
         {
-            if (string.Equals(fileName, "菲比啾比.vrm", StringComparison.OrdinalIgnoreCase))
-                return IsChinese() ? "菲比啾比 (Phoebe)" : "Phoebe (菲比)";
-            if (string.Equals(fileName, "糯糯.vrm", StringComparison.OrdinalIgnoreCase))
-                return IsChinese() ? "弗糯糯 (Nuonuo)" : "Nuonuo (糯糯)";
+            for (int i = 0; i < KnownCharacters.Length; i++)
+            {
+                KnownCharacter kc = KnownCharacters[i];
+                if (string.Equals(fileName, kc.FileName, StringComparison.OrdinalIgnoreCase))
+                    return IsChinese() ? kc.ChineseName : kc.EnglishName;
+            }
             return Path.GetFileNameWithoutExtension(fileName);
         }
 
@@ -255,20 +288,60 @@ namespace PhoebeChubbyPeakMod
             return GetOrLoadVrmAsset(CfgVrmFileName.Value);
         }
 
+        /// <summary>
+        /// Loads the requested VRM. If it is missing or fails to load, falls back to your own selected
+        /// character, then to the first VRM in the plugin folder. Each fallback is logged once.
+        /// </summary>
         public VrmModelAsset GetOrLoadVrmAsset(string requestedNameOrPath)
         {
-            string resolved = ResolveVrmPath(requestedNameOrPath);
-            if (string.IsNullOrEmpty(resolved) && !string.Equals(requestedNameOrPath, CfgVrmFileName.Value, StringComparison.OrdinalIgnoreCase))
+            List<string> candidates = new List<string>();
+            candidates.Add(requestedNameOrPath);
+            candidates.Add(CfgVrmFileName.Value);
+            if (_availableCharacters.Count == 0) RefreshAvailableCharacters();
+            if (_availableCharacters.Count > 0) candidates.Add(_availableCharacters[0].FullPath);
+
+            for (int i = 0; i < candidates.Count; i++)
             {
-                resolved = ResolveVrmPath(CfgVrmFileName.Value);
-            }
-            if (string.IsNullOrEmpty(resolved))
-            {
-                Log.LogError("[PhoebeChubby] Could not locate VRM file '" + requestedNameOrPath + "'. Place .vrm files next to PhoebeChubbyPeakMod.dll.");
-                return null;
+                string resolved = ResolveVrmPath(candidates[i]);
+                if (string.IsNullOrEmpty(resolved)) continue;
+
+                VrmModelAsset asset = VrmLoader.LoadAsset(resolved);
+                if (asset == null) continue;
+
+                if (i > 0 && _loggedVrmFallbacks.Add(requestedNameOrPath ?? ""))
+                {
+                    Log.LogWarning("[PhoebeChubby] VRM '" + requestedNameOrPath + "' is not available or failed to load; showing '" +
+                        Path.GetFileName(resolved) + "' instead.");
+                }
+                return asset;
             }
 
-            return VrmLoader.LoadAsset(resolved);
+            if (_loggedVrmFallbacks.Add(requestedNameOrPath ?? ""))
+            {
+                Log.LogError("[PhoebeChubby] Could not load VRM file '" + requestedNameOrPath + "' or any fallback. Place .vrm files next to PhoebeChubbyPeakMod.dll.");
+            }
+            return null;
+        }
+
+        /// <summary>
+        /// Reduces a filename received from another player to a bare name of a VRM that exists in the
+        /// local plugin folder. Returns null for anything else (paths, unknown files), so remote players
+        /// can never make this client open files outside the plugin folder.
+        /// </summary>
+        private string SanitizeRemoteVrmName(string remoteName)
+        {
+            if (string.IsNullOrEmpty(remoteName)) return null;
+            if (remoteName.IndexOfAny(Path.GetInvalidFileNameChars()) >= 0) return null;
+            if (!remoteName.EndsWith(".vrm", StringComparison.OrdinalIgnoreCase)) return null;
+
+            for (int i = 0; i < _availableCharacters.Count; i++)
+            {
+                if (string.Equals(_availableCharacters[i].FileName, remoteName, StringComparison.OrdinalIgnoreCase))
+                {
+                    return _availableCharacters[i].FileName;
+                }
+            }
+            return null;
         }
 
         private string ResolveVrmPath(string configured)
@@ -294,7 +367,6 @@ namespace PhoebeChubbyPeakMod
                         return allVrms[i];
                     }
                 }
-                if (allVrms.Length > 0) return allVrms[0];
             }
 
             return null;
@@ -351,12 +423,33 @@ namespace PhoebeChubbyPeakMod
 
             if (WasKeyPressed(kb, CfgToggleGuiKey.Value))
             {
-                _guiOpen = !_guiOpen;
-                if (_guiOpen)
-                {
-                    RefreshAvailableCharacters();
-                }
+                SetGuiOpen(!_guiOpen);
             }
+        }
+
+        /// <summary>
+        /// While the menu is open, config changes are kept in memory so dragging a slider doesn't
+        /// rewrite the .cfg file every frame. Everything is saved once when the menu closes.
+        /// </summary>
+        private void SetGuiOpen(bool open)
+        {
+            if (open == _guiOpen) return;
+            _guiOpen = open;
+            if (open)
+            {
+                Config.SaveOnConfigSet = false;
+                RefreshAvailableCharacters();
+            }
+            else
+            {
+                Config.SaveOnConfigSet = true;
+                Config.Save();
+            }
+        }
+
+        private static void ResetToDefault<T>(ConfigEntry<T> entry)
+        {
+            entry.Value = (T)entry.DefaultValue;
         }
 
         private static bool WasKeyPressed(Keyboard kb, string keyName)
@@ -382,19 +475,27 @@ namespace PhoebeChubbyPeakMod
 
         public void PublishLocalPhotonState()
         {
-            if (!CfgMultiplayerSync.Value) return;
             if (!PhotonNetwork.InRoom || PhotonNetwork.LocalPlayer == null) return;
 
+            // With sync off, publish "0" so friends stop seeing your VRM instead of keeping a stale value.
+            string state = "0";
+            if (CfgMultiplayerSync.Value && CfgEnabled.Value)
+            {
+                state = "1|" + Path.GetFileName(CfgVrmFileName.Value ?? DefaultVrmFileName);
+            }
+
+            // Custom properties persist on the player and reach late joiners automatically,
+            // so only send when the value actually changes.
+            object current;
+            Hashtable existing = PhotonNetwork.LocalPlayer.CustomProperties;
+            if (existing != null && existing.TryGetValue(PhotonPropKey, out current) &&
+                current != null && string.Equals(current.ToString(), state, StringComparison.Ordinal))
+            {
+                return;
+            }
+
             Hashtable props = new Hashtable();
-            if (CfgEnabled.Value)
-            {
-                string fileName = Path.GetFileName(CfgVrmFileName.Value ?? "菲比啾比.vrm");
-                props[PhotonPropKey] = "1|" + fileName;
-            }
-            else
-            {
-                props[PhotonPropKey] = "0";
-            }
+            props[PhotonPropKey] = state;
             PhotonNetwork.LocalPlayer.SetCustomProperties(props, null, null);
         }
 
@@ -420,13 +521,29 @@ namespace PhoebeChubbyPeakMod
                     string s = val.ToString();
                     if (string.Equals(s, "1", StringComparison.Ordinal))
                     {
-                        requestedFileName = "菲比啾比.vrm";
+                        requestedFileName = DefaultVrmFileName;
                         return true;
                     }
                     if (s.StartsWith("1|", StringComparison.Ordinal))
                     {
                         string remoteName = s.Substring(2).Trim();
-                        requestedFileName = string.IsNullOrEmpty(remoteName) ? "菲比啾比.vrm" : remoteName;
+                        if (string.IsNullOrEmpty(remoteName)) remoteName = DefaultVrmFileName;
+
+                        string safeName = SanitizeRemoteVrmName(remoteName);
+                        if (safeName != null)
+                        {
+                            requestedFileName = safeName;
+                        }
+                        else
+                        {
+                            // Unknown or unsafe name: show your own selected character instead.
+                            requestedFileName = CfgVrmFileName.Value;
+                            if (_loggedVrmFallbacks.Add("remote:" + remoteName))
+                            {
+                                Log.LogWarning("[PhoebeChubby] " + (pv.Owner.NickName ?? "A player") + " uses VRM '" + remoteName +
+                                    "', which is not in your plugin folder. Showing your selected character for them instead.");
+                            }
+                        }
                         return true;
                     }
                     return false;
@@ -703,16 +820,16 @@ namespace PhoebeChubbyPeakMod
             GUILayout.BeginHorizontal();
             if (GUILayout.Button(L("Reset Defaults", "恢复默认")))
             {
-                CfgModelScale.Value = 2.2f;
-                CfgHeightOffset.Value = 0.0f;
-                CfgModelBrightness.Value = 0.50f;
-                CfgToonFlatShading.Value = true;
-                CfgEnableOutlines.Value = true;
-                CfgOutlineScale.Value = 0.85f;
+                ResetToDefault(CfgModelScale);
+                ResetToDefault(CfgHeightOffset);
+                ResetToDefault(CfgModelBrightness);
+                ResetToDefault(CfgToonFlatShading);
+                ResetToDefault(CfgEnableOutlines);
+                ResetToDefault(CfgOutlineScale);
             }
             if (GUILayout.Button(L("Close", "关闭")))
             {
-                _guiOpen = false;
+                SetGuiOpen(false);
             }
             GUILayout.EndHorizontal();
 
@@ -723,7 +840,7 @@ namespace PhoebeChubbyPeakMod
         // --- Photon IInRoomCallbacks ---
         public void OnPlayerEnteredRoom(Photon.Realtime.Player newPlayer)
         {
-            PublishLocalPhotonState();
+            // Our custom property already reaches the new player; just re-check their avatar soon.
             _nextSyncCheckTime = Time.unscaledTime + 0.5f;
         }
 

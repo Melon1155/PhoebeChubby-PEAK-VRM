@@ -164,6 +164,7 @@ namespace PhoebeChubbyPeakMod
     public static class VrmLoader
     {
         private static readonly Dictionary<string, VrmModelAsset> Cache = new Dictionary<string, VrmModelAsset>(StringComparer.OrdinalIgnoreCase);
+        private static readonly HashSet<string> FailedPaths = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
 
         public static VrmModelAsset LoadAsset(string vrmPath)
         {
@@ -179,6 +180,12 @@ namespace PhoebeChubbyPeakMod
                 return cached;
             }
 
+            // Don't re-read and re-parse a broken file on every refresh tick.
+            if (FailedPaths.Contains(vrmPath))
+            {
+                return null;
+            }
+
             try
             {
                 byte[] fileBytes = File.ReadAllBytes(vrmPath);
@@ -187,11 +194,17 @@ namespace PhoebeChubbyPeakMod
                 {
                     Cache[vrmPath] = asset;
                 }
+                else
+                {
+                    FailedPaths.Add(vrmPath);
+                    Plugin.Log.LogError("[VrmLoader] Could not parse VRM '" + vrmPath + "'. It will not be retried until the game restarts.");
+                }
                 return asset;
             }
             catch (Exception ex)
             {
-                Plugin.Log.LogError("[VrmLoader] Failed to parse VRM '" + vrmPath + "': " + ex);
+                FailedPaths.Add(vrmPath);
+                Plugin.Log.LogError("[VrmLoader] Failed to parse VRM '" + vrmPath + "' (will not retry until restart): " + ex);
                 return null;
             }
         }
@@ -199,6 +212,7 @@ namespace PhoebeChubbyPeakMod
         public static void ClearCache()
         {
             Cache.Clear();
+            FailedPaths.Clear();
         }
 
         private static VrmModelAsset ParseGlb(byte[] data, string sourcePath)

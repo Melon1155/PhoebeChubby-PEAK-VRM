@@ -67,6 +67,14 @@ namespace PhoebeChubbyPeakMod
         private bool _shouldHideTorsoForMainCam;
         private bool _shouldHideLimbsForMainCam;
         private bool _cameraHooked;
+        private bool _shadowStateApplied;
+        private bool _lastAppliedOutlinesOn;
+
+        // Hands-on-hips offsets were tuned on Phoebe; other models scale them by their hip width.
+        // 0.0622 m = half the rest distance between Phoebe's upper-leg bones (measured from 菲比啾比.vrm).
+        private const float ReferenceHalfHipWidth = 0.0622f;
+        private float _hipWidthRatio = 1f;
+        private readonly List<Renderer> _hatRendererBuffer = new List<Renderer>();
 
         // Idle hands-on-hips state
         private Vector3 _lastHipWorldPos;
@@ -125,6 +133,14 @@ namespace PhoebeChubbyPeakMod
                 return;
             }
 
+            // Periodic refresh of an avatar that's already showing: only make sure the vanilla
+            // scout stays hidden. Layer sync, camera hooks and calibration are handled in LateUpdate.
+            if (_active && _vrm != null && _vrm.Asset == asset)
+            {
+                HideVanillaRenderers();
+                return;
+            }
+
             if (_vrm == null || _vrm.Asset != asset)
             {
                 DestroyVrmInstance();
@@ -137,6 +153,8 @@ namespace PhoebeChubbyPeakMod
                 _lastAppliedToonFlat = Plugin.CfgToonFlatShading == null || Plugin.CfgToonFlatShading.Value;
                 _toonModeInitialized = true;
                 _lastAppliedLayer = -1;
+                _shadowStateApplied = false;
+                _hipWidthRatio = ComputeHipWidthRatio(_vrm);
                 ApplyScale(Plugin.CfgModelScale.Value);
                 SyncLayerFromTarget();
                 _springSolver.Initialize(_vrm);
@@ -144,7 +162,7 @@ namespace PhoebeChubbyPeakMod
             }
 
             _active = true;
-            HookCameraRendering();
+            _shadowStateApplied = false;
             if (_vrm.RootObject != null)
             {
                 _vrm.RootObject.SetActive(true);
@@ -374,9 +392,10 @@ namespace PhoebeChubbyPeakMod
                 }
                 if (_custRefs.hatTransform != null)
                 {
-                    Renderer[] hatRends = _custRefs.hatTransform.GetComponentsInChildren<Renderer>(true);
-                    for (int i = 0; i < hatRends.Length; i++)
-                        HideSingleRenderer(hatRends[i]);
+                    _custRefs.hatTransform.GetComponentsInChildren<Renderer>(true, _hatRendererBuffer);
+                    for (int i = 0; i < _hatRendererBuffer.Count; i++)
+                        HideSingleRenderer(_hatRendererBuffer[i]);
+                    _hatRendererBuffer.Clear();
                 }
             }
 
@@ -1024,8 +1043,9 @@ namespace PhoebeChubbyPeakMod
             // Place WRIST cleanly OUTSIDE Phoebe's waist/dress contour (dress max|X|=0.144 at Y=0.22,
             // mitten extends 0.057m past wrist with radius 0.036m), slightly forward on the hip
             // so the mittens kiss the outside of her hips with zero clipping into the dress!
+            // Sideways distance scales with this model's hip width (ratio is 1.0 for Phoebe).
             Vector3 targetWristPos = hipsPos
-                + charRight * (side * 0.168f * scale)
+                + charRight * (side * 0.168f * _hipWidthRatio * scale)
                 + charUp * (0.038f * scale)
                 + charFwd * (0.038f * scale);
 
@@ -1081,6 +1101,20 @@ namespace PhoebeChubbyPeakMod
             handT.rotation = Quaternion.Slerp(animHandRot, ikHandRot, weight);
         }
 
+        private static float ComputeHipWidthRatio(VrmInstance vrm)
+        {
+            if (vrm == null || vrm.RestWorldPositions == null) return 1f;
+            Vector3 l, r;
+            if (!vrm.RestWorldPositions.TryGetValue("leftUpperLeg", out l) ||
+                !vrm.RestWorldPositions.TryGetValue("rightUpperLeg", out r))
+            {
+                return 1f;
+            }
+            float halfWidth = Mathf.Abs(l.x - r.x) * 0.5f;
+            if (halfWidth < 1e-4f) return 1f;
+            return Mathf.Clamp(halfWidth / ReferenceHalfHipWidth, 0.6f, 1.6f);
+        }
+
         private void SyncVisualSettingsLive()
         {
             if (_vrm == null || _vrm.Asset == null) return;
@@ -1129,10 +1163,24 @@ namespace PhoebeChubbyPeakMod
             _shouldHideTorsoForMainCam = isFirstPerson && Plugin.CfgHideTorsoInFirstPerson.Value;
             _shouldHideLimbsForMainCam = isFirstPerson && Plugin.CfgHideLimbsInFirstPerson.Value;
 
+            bool anyHide = _shouldHideHeadForMainCam || _shouldHideTorsoForMainCam || _shouldHideLimbsForMainCam;
+            if (anyHide)
+            {
+                // Per-camera switching is only needed while something must be hidden from the main camera.
+                HookCameraRendering();
+                _shadowStateApplied = false;
+                return;
+            }
+
+            UnhookCameraRendering();
+
+            // Everything visible to every camera: apply once, then only again if outlines are toggled.
             bool outlinesOn = Plugin.CfgEnableOutlines == null || Plugin.CfgEnableOutlines.Value;
-            if (!_shouldHideHeadForMainCam && !_shouldHideTorsoForMainCam && !_shouldHideLimbsForMainCam)
+            if (!_shadowStateApplied || outlinesOn != _lastAppliedOutlinesOn)
             {
                 ApplyShadowModes(ShadowCastingMode.On, ShadowCastingMode.On, ShadowCastingMode.On, false, outlinesOn, outlinesOn, outlinesOn);
+                _shadowStateApplied = true;
+                _lastAppliedOutlinesOn = outlinesOn;
             }
         }
 

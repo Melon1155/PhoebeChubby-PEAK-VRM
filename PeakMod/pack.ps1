@@ -1,5 +1,5 @@
 ﻿param(
-    [string]$PeakDir = "D:\SteamLibrary\steamapps\common\PEAK"
+    [string]$PeakDir = $(if ($env:PEAK_DIR) { $env:PEAK_DIR } else { "D:\SteamLibrary\steamapps\common\PEAK" })
 )
 
 $ErrorActionPreference = "Stop"
@@ -16,19 +16,19 @@ $stageMod = Join-Path $stageRoot "ModOnly"
 
 $dllPath = Join-Path $distPluginDir "PhoebeChubbyPeakMod.dll"
 $vrmFiles = Get-ChildItem -Path $distPluginDir -Filter "*.vrm"
-$cfgPath = Join-Path $PeakDir "BepInEx\config\com.nazhivka.peak.phoebechubby.cfg"
+# Ship the repo's default config (PeakMod\config), not whatever is in your own game folder.
+$cfgPath = Join-Path $scriptDir "config\com.nazhivka.peak.phoebechubby.cfg"
 
 if (-not (Test-Path $dllPath)) { throw "Missing built DLL at $dllPath. Run build.ps1 first." }
 if (-not $vrmFiles -or $vrmFiles.Count -eq 0) { throw "Missing VRM assets in $distPluginDir." }
-if (-not (Test-Path $cfgPath)) { throw "Missing user config at $cfgPath." }
+if (-not (Test-Path $cfgPath)) { throw "Missing default config at $cfgPath." }
 
 if (Test-Path $stageRoot) { Remove-Item -Recurse -Force $stageRoot }
 New-Item -ItemType Directory -Force -Path $releaseDir | Out-Null
 New-Item -ItemType Directory -Force -Path $stageAll | Out-Null
 New-Item -ItemType Directory -Force -Path $stageMod | Out-Null
 
-# Clean obsolete key if present in user's config while keeping every real setting intact
-$cfgLines = Get-Content -Path $cfgPath -Encoding UTF8 | Where-Object { $_ -notmatch '^\s*HideBodyInFirstPerson\s*=' }
+$cfgLines = Get-Content -Path $cfgPath -Encoding UTF8
 $cleanCfg = ($cfgLines -join "`r`n") + "`r`n"
 
 $readmeAll = @"
@@ -70,6 +70,7 @@ CREDITS | 鸣谢:
   - Characters from Wuthering Waves (鸣潮) by Kuro Games (库洛游戏)
   - Mod Code: Melon1155
   - Frameworks: BepInEx 5, Harmony, VRM 1.0 / glTF 2.0
+  - Bundled BepInEx 5 is licensed under LGPL-2.1: https://github.com/BepInEx/BepInEx
   - Game: PEAK by Aggro Crab & Landfall Games
 "@
 
