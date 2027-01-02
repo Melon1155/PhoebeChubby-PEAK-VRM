@@ -114,6 +114,7 @@ namespace PhoebeChubbyPeakMod
                     return;
                 }
             }
+            _manualIndex = 0;
         }
 
         public void Update(float deltaTime, Character character, bool enabled)

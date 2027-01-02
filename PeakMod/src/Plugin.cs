@@ -16,12 +16,13 @@ using UnityEngine.SceneManagement;
 namespace PhoebeChubbyPeakMod
 {
     [BepInPlugin(PluginGuid, PluginName, PluginVersion)]
-    public class Plugin : BaseUnityPlugin, IInRoomCallbacks, IMatchmakingCallbacks
+    public class Plugin : BaseUnityPlugin, IInRoomCallbacks, IMatchmakingCallbacks, IOnEventCallback
     {
         public const string PluginGuid = "com.nazhivka.peak.phoebechubby";
         public const string PluginName = "PhoebeChubby VRM Character";
-        public const string PluginVersion = "1.2.0";
+        public const string PluginVersion = "1.3.0";
         private const string PhotonPropKey = "PhoebeChubbyVRM";
+        private const byte PhotonAudioEventCode = 173;
 
         public static Plugin Instance;
         public static ManualLogSource Log;
@@ -41,6 +42,11 @@ namespace PhoebeChubbyPeakMod
         public static ConfigEntry<bool> CfgHideLimbsInFirstPerson;
         public static ConfigEntry<bool> CfgEnableSpringBones;
         public static ConfigEntry<bool> CfgEnableExpressions;
+        public static ConfigEntry<bool> CfgEnableCharacterAudio;
+        public static ConfigEntry<bool> CfgEnableIdleAudio;
+        public static ConfigEntry<float> CfgAudioVolume;
+        public static ConfigEntry<float> CfgFallAudioMinHeight;
+        public static ConfigEntry<float> CfgIdleAudioInterval;
         public static ConfigEntry<bool> CfgMultiplayerSync;
         public static ConfigEntry<bool> CfgReplaceAllPlayersLocally;
         public static ConfigEntry<bool> CfgReplacePassportDummy;
@@ -81,9 +87,11 @@ namespace PhoebeChubbyPeakMod
         private Harmony _harmony;
         private readonly List<CharacterOption> _availableCharacters = new List<CharacterOption>();
         private readonly HashSet<string> _loggedVrmFallbacks = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        private string _localManualExpression = "Auto";
         private float _nextSyncCheckTime;
         private bool _guiOpen;
-        private Rect _guiRect = new Rect(24f, 24f, 365f, 630f);
+        private Rect _guiRect = new Rect(24f, 24f, 380f, 660f);
+        private Vector2 _guiScrollPos = Vector2.zero;
         private string _statusToast = "";
         private float _toastTimer;
         private Font _cjkFont;
@@ -96,6 +104,7 @@ namespace PhoebeChubbyPeakMod
 
             BindConfigs();
             RefreshAvailableCharacters();
+            VrmAudioManager.BeginLoad(this, Path.GetDirectoryName(Info.Location));
 
             _harmony = new Harmony(PluginGuid);
             _harmony.PatchAll(Assembly.GetExecutingAssembly());
@@ -159,6 +168,20 @@ namespace PhoebeChubbyPeakMod
                 "Simulate VRM 1.0 hair and ribbon spring-bone physics.");
             CfgEnableExpressions = Config.Bind("Animation", "EnableExpressions", true,
                 "Enable automatic blinking, voice chat lip-sync, and gameplay facial reactions.");
+
+            CfgEnableCharacterAudio = Config.Bind("Audio", "EnableCharacterAudio", true,
+                "Enable character voice audio (currently Phoebe: phoebe* for idle/moving, phoeba* when falling).");
+            CfgEnableIdleAudio = Config.Bind("Audio", "EnableIdleAudio", true,
+                "Play random idle/moving voice lines (phoebe*) periodically.");
+            CfgAudioVolume = Config.Bind("Audio", "AudioVolume", 0.75f,
+                new ConfigDescription("Volume multiplier for character voice lines.",
+                    new AcceptableValueRange<float>(0.0f, 1.5f)));
+            CfgFallAudioMinHeight = Config.Bind("Audio", "FallAudioMinHeight", 4.0f,
+                new ConfigDescription("Minimum fall drop height in meters before triggering falling audio (phoeba*).",
+                    new AcceptableValueRange<float>(1.5f, 15.0f)));
+            CfgIdleAudioInterval = Config.Bind("Audio", "IdleAudioInterval", 20.0f,
+                new ConfigDescription("Average seconds between idle/moving voice lines.",
+                    new AcceptableValueRange<float>(5.0f, 60.0f)));
 
             CfgMultiplayerSync = Config.Bind("Multiplayer", "MultiplayerSync", true,
                 "Sync your VRM state via Photon CustomProperties so friends with this mod see your chosen character.");
@@ -273,6 +296,7 @@ namespace PhoebeChubbyPeakMod
         {
             if (string.IsNullOrEmpty(fileName)) return;
             CfgVrmFileName.Value = fileName;
+            _localManualExpression = "Auto";
             Config.Save();
             PublishLocalPhotonState();
             RefreshAllCharacters();
@@ -413,6 +437,9 @@ namespace PhoebeChubbyPeakMod
                     if (ctrl != null && ctrl.IsActive)
                     {
                         string expr = ctrl.Expressions.CycleManualExpression();
+                        _localManualExpression = expr;
+                        PublishLocalPhotonState();
+                        RefreshPassportDummies();
                         ShowToast(L("Expression: ", "表情: ") + FormatExpressionName(expr));
                     }
                 }
@@ -478,7 +505,9 @@ namespace PhoebeChubbyPeakMod
             string state = "0";
             if (CfgMultiplayerSync.Value && CfgEnabled.Value)
             {
-                state = "1|" + Path.GetFileName(CfgVrmFileName.Value ?? DefaultVrmFileName);
+                string fileName = Path.GetFileName(CfgVrmFileName.Value ?? DefaultVrmFileName);
+                string expr = string.IsNullOrEmpty(_localManualExpression) ? "Auto" : _localManualExpression;
+                state = "1|" + fileName + "|" + expr;
             }
 
             // Custom properties persist on the player and reach late joiners automatically,
@@ -496,9 +525,75 @@ namespace PhoebeChubbyPeakMod
             PhotonNetwork.LocalPlayer.SetCustomProperties(props, null, null);
         }
 
-        public bool TryResolveCharacterVrm(Character ch, out string requestedFileName)
+        public void BroadcastCharacterAudio(CharacterAudioCategory category, int clipIndex)
+        {
+            if (!CfgMultiplayerSync.Value || !CfgEnabled.Value) return;
+            if (!PhotonNetwork.InRoom || PhotonNetwork.LocalPlayer == null) return;
+
+            try
+            {
+                object[] payload = new object[]
+                {
+                    PhotonNetwork.LocalPlayer.ActorNumber,
+                    (byte)category,
+                    clipIndex
+                };
+                RaiseEventOptions opts = new RaiseEventOptions();
+                opts.Receivers = ReceiverGroup.Others;
+                PhotonNetwork.RaiseEvent(PhotonAudioEventCode, payload, opts, SendOptions.SendUnreliable);
+            }
+            catch (Exception ex)
+            {
+                Log.LogWarning("[PhoebeChubby] Failed to broadcast character audio: " + ex.Message);
+            }
+        }
+
+        public void OnEvent(EventData photonEvent)
+        {
+            if (photonEvent == null || photonEvent.Code != PhotonAudioEventCode) return;
+            if (!CfgMultiplayerSync.Value) return;
+
+            object[] payload = photonEvent.CustomData as object[];
+            if (payload == null || payload.Length < 3) return;
+
+            try
+            {
+                int actorNumber = Convert.ToInt32(payload[0]);
+                CharacterAudioCategory category = (CharacterAudioCategory)Convert.ToByte(payload[1]);
+                int clipIndex = Convert.ToInt32(payload[2]);
+
+                if (PhotonNetwork.LocalPlayer != null && actorNumber == PhotonNetwork.LocalPlayer.ActorNumber)
+                {
+                    return;
+                }
+
+                if (Character.AllCharacters == null) return;
+                for (int i = 0; i < Character.AllCharacters.Count; i++)
+                {
+                    Character ch = Character.AllCharacters[i];
+                    if (ch == null || ch.IsLocal) continue;
+                    PhotonView pv = ch.refs != null ? ch.refs.view : ch.photonView;
+                    if (pv != null && pv.Owner != null && pv.Owner.ActorNumber == actorNumber)
+                    {
+                        VrmAvatarController ctrl = ch.GetComponent<VrmAvatarController>();
+                        if (ctrl != null && ctrl.IsActive)
+                        {
+                            ctrl.PlaySyncedVoiceClip(category, clipIndex);
+                        }
+                        break;
+                    }
+                }
+            }
+            catch
+            {
+                // Ignore malformed remote audio packets
+            }
+        }
+
+        public bool TryResolveCharacterVrm(Character ch, out string requestedFileName, out string requestedExpression)
         {
             requestedFileName = CfgVrmFileName.Value;
+            requestedExpression = _localManualExpression;
             if (ch == null || ch.isBot || ch.isScoutmaster) return false;
             if (CfgReplaceAllPlayersLocally.Value) return CfgEnabled.Value;
 
@@ -509,6 +604,7 @@ namespace PhoebeChubbyPeakMod
 
             if (!CfgMultiplayerSync.Value) return false;
 
+            requestedExpression = "Auto";
             PhotonView pv = ch.refs != null ? ch.refs.view : ch.photonView;
             if (pv != null && pv.Owner != null && pv.Owner.CustomProperties != null)
             {
@@ -523,8 +619,14 @@ namespace PhoebeChubbyPeakMod
                     }
                     if (s.StartsWith("1|", StringComparison.Ordinal))
                     {
-                        string remoteName = s.Substring(2).Trim();
+                        string[] parts = s.Split('|');
+                        string remoteName = (parts.Length >= 2) ? parts[1].Trim() : "";
                         if (string.IsNullOrEmpty(remoteName)) remoteName = DefaultVrmFileName;
+
+                        if (parts.Length >= 3 && !string.IsNullOrEmpty(parts[2]))
+                        {
+                            requestedExpression = parts[2].Trim();
+                        }
 
                         string safeName = SanitizeRemoteVrmName(remoteName);
                         if (safeName != null)
@@ -554,7 +656,8 @@ namespace PhoebeChubbyPeakMod
             if (ch == null || ch.isBot || ch.isScoutmaster) return;
 
             string requestedFileName;
-            bool wantVrm = TryResolveCharacterVrm(ch, out requestedFileName);
+            string requestedExpression;
+            bool wantVrm = TryResolveCharacterVrm(ch, out requestedFileName, out requestedExpression);
             VrmAvatarController ctrl = ch.GetComponent<VrmAvatarController>();
 
             if (!wantVrm)
@@ -575,6 +678,7 @@ namespace PhoebeChubbyPeakMod
                 ctrl.InitializeForCharacter(ch);
             }
             ctrl.SetAvatarActive(true, asset);
+            ctrl.Expressions.SetManualExpression(requestedExpression);
         }
 
         public void ApplyToPassportDummy(PlayerCustomizationDummy dummy)
@@ -602,6 +706,7 @@ namespace PhoebeChubbyPeakMod
                 ctrl.InitializeForDummy(dummy);
             }
             ctrl.SetAvatarActive(true, asset);
+            ctrl.Expressions.SetManualExpression(_localManualExpression);
         }
 
         public void RefreshAllCharacters()
@@ -675,6 +780,7 @@ namespace PhoebeChubbyPeakMod
 
         private void DrawTuningWindow(int id)
         {
+            _guiScrollPos = GUILayout.BeginScrollView(_guiScrollPos);
             GUILayout.BeginVertical();
 
             // Language switcher row
@@ -777,6 +883,20 @@ namespace PhoebeChubbyPeakMod
             CfgEnableExpressions.Value = GUILayout.Toggle(CfgEnableExpressions.Value,
                 L(" Blink + Voice Lip-Sync + Reactions", " 自动眨眼 + 语音口型 + 状态表情"));
 
+            GUILayout.Space(4f);
+            CfgEnableCharacterAudio.Value = GUILayout.Toggle(CfgEnableCharacterAudio.Value,
+                L(" Character Voice Audio (Phoebe)", " 角色语音（菲比）"));
+            if (CfgEnableCharacterAudio.Value)
+            {
+                CfgEnableIdleAudio.Value = GUILayout.Toggle(CfgEnableIdleAudio.Value,
+                    L(" Idle / Moving Voice Lines", " 待机 / 移动随机语音"));
+                GUILayout.Label(string.Format(L("Voice Volume: {0:F2}x", "语音音量: {0:F2}x"), CfgAudioVolume.Value));
+                CfgAudioVolume.Value = GUILayout.HorizontalSlider(CfgAudioVolume.Value, 0.0f, 1.5f);
+                GUILayout.Label(string.Format(L("Fall Audio Height: {0:F1}m", "坠落语音触发高度: {0:F1}m"), CfgFallAudioMinHeight.Value));
+                CfgFallAudioMinHeight.Value = GUILayout.HorizontalSlider(CfgFallAudioMinHeight.Value, 1.5f, 15.0f);
+            }
+
+            GUILayout.Space(4f);
             bool sync = GUILayout.Toggle(CfgMultiplayerSync.Value,
                 L(" Multiplayer Sync (Friends w/ Mod)", " 联机同步（好友装同款 Mod 可互相看见）"));
             if (sync != CfgMultiplayerSync.Value)
@@ -806,6 +926,9 @@ namespace PhoebeChubbyPeakMod
                     if (GUILayout.Button(exprLabel))
                     {
                         string next = ctrl.Expressions.CycleManualExpression();
+                        _localManualExpression = next;
+                        PublishLocalPhotonState();
+                        RefreshPassportDummies();
                         ShowToast(L("Expression: ", "表情: ") + FormatExpressionName(next));
                     }
                 }
@@ -821,6 +944,10 @@ namespace PhoebeChubbyPeakMod
                 ResetToDefault(CfgToonFlatShading);
                 ResetToDefault(CfgEnableOutlines);
                 ResetToDefault(CfgOutlineScale);
+                ResetToDefault(CfgEnableCharacterAudio);
+                ResetToDefault(CfgEnableIdleAudio);
+                ResetToDefault(CfgAudioVolume);
+                ResetToDefault(CfgFallAudioMinHeight);
             }
             if (GUILayout.Button(L("Close", "关闭")))
             {
@@ -829,6 +956,7 @@ namespace PhoebeChubbyPeakMod
             GUILayout.EndHorizontal();
 
             GUILayout.EndVertical();
+            GUILayout.EndScrollView();
             GUI.DragWindow(new Rect(0f, 0f, 10000f, 24f));
         }
 

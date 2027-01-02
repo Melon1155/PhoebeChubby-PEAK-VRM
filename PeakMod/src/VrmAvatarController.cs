@@ -62,6 +62,18 @@ namespace PhoebeChubbyPeakMod
 
         private readonly List<Renderer> _hatRendererBuffer = new List<Renderer>();
 
+        // Character voice audio state (Phoebe only for now)
+        private AudioSource _voiceAudioSource;
+        private float _airPeakY;
+        private bool _wasAirborne;
+        private bool _playedFallAudioThisFall;
+        private float _nextFallAudioTime;
+        private float _nextIdleAudioTime;
+        private float _lastAudioHipY;
+        private bool _hasLastAudioHipY;
+        private int _lastIdleClipIndex = -1;
+        private int _lastFallClipIndex = -1;
+
         private readonly Dictionary<Renderer, bool> _savedVanillaStates = new Dictionary<Renderer, bool>();
         private bool _vanillaHidden;
 
@@ -105,6 +117,7 @@ namespace PhoebeChubbyPeakMod
             {
                 _active = false;
                 UnhookCameraRendering();
+                StopCharacterAudio();
                 if (_vrm != null && _vrm.RootObject != null)
                 {
                     _vrm.RootObject.SetActive(false);
@@ -138,6 +151,8 @@ namespace PhoebeChubbyPeakMod
                 SyncLayerFromTarget();
                 _springSolver.Initialize(_vrm);
                 _exprController.Initialize(_vrm);
+                SetupVoiceAudioSource();
+                ResetAudioTracking();
             }
 
             _active = true;
@@ -851,6 +866,207 @@ namespace PhoebeChubbyPeakMod
             SyncVisualSettingsLive();
             _springSolver.Step(Time.deltaTime, Plugin.CfgEnableSpringBones.Value);
             _exprController.Update(Time.deltaTime, _character, Plugin.CfgEnableExpressions.Value);
+            UpdateCharacterAudio(Time.deltaTime);
+        }
+
+        private void SetupVoiceAudioSource()
+        {
+            _voiceAudioSource = null;
+            if (_vrm == null || _vrm.RootObject == null || _character == null) return;
+
+            Transform anchor = _vrm.RootObject.transform;
+            Transform headBone;
+            if (_vrm.HumanoidBones != null && _vrm.HumanoidBones.TryGetValue("head", out headBone) && headBone != null)
+            {
+                anchor = headBone;
+            }
+
+            _voiceAudioSource = anchor.gameObject.AddComponent<AudioSource>();
+            _voiceAudioSource.playOnAwake = false;
+            _voiceAudioSource.loop = false;
+            _voiceAudioSource.rolloffMode = AudioRolloffMode.Linear;
+            _voiceAudioSource.minDistance = 3f;
+            _voiceAudioSource.maxDistance = 35f;
+            _voiceAudioSource.dopplerLevel = _character.IsLocal ? 0f : 0.35f;
+            _voiceAudioSource.spatialBlend = _character.IsLocal ? 0.2f : 1.0f;
+            _voiceAudioSource.volume = Plugin.CfgAudioVolume != null ? Plugin.CfgAudioVolume.Value : 0.75f;
+        }
+
+        private void ResetAudioTracking()
+        {
+            _wasAirborne = false;
+            _playedFallAudioThisFall = false;
+            _hasLastAudioHipY = false;
+            _nextIdleAudioTime = Time.unscaledTime + UnityEngine.Random.Range(8f, 16f);
+        }
+
+        private void StopCharacterAudio()
+        {
+            if (_voiceAudioSource != null && _voiceAudioSource.isPlaying)
+            {
+                _voiceAudioSource.Stop();
+            }
+        }
+
+        public void PlaySyncedVoiceClip(CharacterAudioCategory category, int clipIndex)
+        {
+            if (!_active || _vrm == null || _vrm.Asset == null || _character == null) return;
+            if (Plugin.CfgEnableCharacterAudio != null && !Plugin.CfgEnableCharacterAudio.Value) return;
+            if (category == CharacterAudioCategory.IdleMoving &&
+                Plugin.CfgEnableIdleAudio != null && !Plugin.CfgEnableIdleAudio.Value)
+            {
+                return;
+            }
+            if (!VrmAudioManager.IsReady || !VrmAudioManager.SupportsAudioForModel(_vrm.Asset.SourcePath)) return;
+
+            AudioClip clip = VrmAudioManager.GetClip(category, clipIndex);
+            if (clip == null) return;
+
+            PlayVoiceClipInternal(clip, category == CharacterAudioCategory.Falling);
+        }
+
+        private void PlayVoiceClipInternal(AudioClip clip, bool interruptCurrent)
+        {
+            if (clip == null) return;
+            if (_voiceAudioSource == null) SetupVoiceAudioSource();
+            if (_voiceAudioSource == null) return;
+
+            if (_voiceAudioSource.isPlaying)
+            {
+                if (!interruptCurrent) return;
+                _voiceAudioSource.Stop();
+            }
+
+            float vol = Plugin.CfgAudioVolume != null ? Mathf.Clamp(Plugin.CfgAudioVolume.Value, 0f, 1.5f) : 0.75f;
+            _voiceAudioSource.volume = vol;
+            _voiceAudioSource.spatialBlend = (_character != null && _character.IsLocal) ? 0.2f : 1.0f;
+            _voiceAudioSource.clip = clip;
+            _voiceAudioSource.Play();
+        }
+
+        private void UpdateCharacterAudio(float dt)
+        {
+            if (_character == null || !_character.IsLocal || _character.data == null) return;
+            if (_vrm == null || _vrm.Asset == null) return;
+
+            bool audioEnabled = Plugin.CfgEnableCharacterAudio != null && Plugin.CfgEnableCharacterAudio.Value;
+            if (!audioEnabled || !VrmAudioManager.IsReady || !VrmAudioManager.SupportsAudioForModel(_vrm.Asset.SourcePath))
+            {
+                StopCharacterAudio();
+                return;
+            }
+
+            if (_voiceAudioSource != null && Plugin.CfgAudioVolume != null)
+            {
+                _voiceAudioSource.volume = Mathf.Clamp(Plugin.CfgAudioVolume.Value, 0f, 1.5f);
+            }
+
+            CharacterData d = _character.data;
+            if (d.dead || d.passedOut || d.fullyPassedOut)
+            {
+                _wasAirborne = false;
+                _playedFallAudioThisFall = false;
+                return;
+            }
+
+            Transform hipRef = _vrm.RootObject != null ? _vrm.RootObject.transform : transform;
+            Transform vrmHips;
+            if (_vrm.HumanoidBones != null && _vrm.HumanoidBones.TryGetValue("hips", out vrmHips) && vrmHips != null)
+            {
+                hipRef = vrmHips;
+            }
+
+            float curY = hipRef.position.y;
+            float measuredDownSpeed = 0f;
+            if (_hasLastAudioHipY && dt > 0.0001f)
+            {
+                measuredDownSpeed = (_lastAudioHipY - curY) / dt;
+            }
+            _lastAudioHipY = curY;
+            _hasLastAudioHipY = true;
+
+            bool isClimbingOrCarried = d.isClimbingAnything || d.isClimbing || d.isRopeClimbing || d.isVineClimbing || d.carrier != null;
+
+            // 1. Falling detection -> exclusively play phoeba* clips
+            if (!d.isGrounded && !isClimbingOrCarried)
+            {
+                if (!_wasAirborne)
+                {
+                    _wasAirborne = true;
+                    _playedFallAudioThisFall = false;
+                    _airPeakY = Mathf.Max(curY, d.lastGroundedHeight);
+                }
+                else if (curY > _airPeakY)
+                {
+                    _airPeakY = curY;
+                }
+
+                float dropHeight = _airPeakY - curY;
+                float minDrop = Plugin.CfgFallAudioMinHeight != null ? Plugin.CfgFallAudioMinHeight.Value : 4.0f;
+                float downSpeed = Mathf.Max(-d.avarageVelocity.y, measuredDownSpeed);
+
+                if (!_playedFallAudioThisFall &&
+                    dropHeight >= minDrop &&
+                    downSpeed >= 4.5f &&
+                    Time.unscaledTime >= _nextFallAudioTime)
+                {
+                    int clipIdx = VrmAudioManager.PickRandomClipIndex(CharacterAudioCategory.Falling, _lastFallClipIndex);
+                    if (clipIdx >= 0)
+                    {
+                        AudioClip clip = VrmAudioManager.GetClip(CharacterAudioCategory.Falling, clipIdx);
+                        if (clip != null)
+                        {
+                            _lastFallClipIndex = clipIdx;
+                            _playedFallAudioThisFall = true;
+                            _nextFallAudioTime = Time.unscaledTime + 2.5f;
+                            // Delay next idle chatter after a fall scream
+                            _nextIdleAudioTime = Time.unscaledTime + UnityEngine.Random.Range(10f, 20f);
+                            PlayVoiceClipInternal(clip, true);
+                            if (Plugin.Instance != null)
+                            {
+                                Plugin.Instance.BroadcastCharacterAudio(CharacterAudioCategory.Falling, clipIdx);
+                            }
+                        }
+                    }
+                }
+                return;
+            }
+
+            // Landed or climbing: reset fall state
+            _wasAirborne = false;
+            _playedFallAudioThisFall = false;
+
+            // 2. Idle / moving ambient voice -> exclusively play phoebe* clips
+            if (isClimbingOrCarried) return;
+            if (Plugin.CfgEnableIdleAudio != null && !Plugin.CfgEnableIdleAudio.Value) return;
+            if (_voiceAudioSource != null && _voiceAudioSource.isPlaying) return;
+            if (Time.unscaledTime < _nextIdleAudioTime) return;
+
+            // Avoid talking over the player's own microphone voice chat
+            if (_character.refs != null && _character.refs.animatedMouth != null && _character.refs.animatedMouth.isSpeaking)
+            {
+                _nextIdleAudioTime = Time.unscaledTime + 3.0f;
+                return;
+            }
+
+            int idleIdx = VrmAudioManager.PickRandomClipIndex(CharacterAudioCategory.IdleMoving, _lastIdleClipIndex);
+            if (idleIdx >= 0)
+            {
+                AudioClip clip = VrmAudioManager.GetClip(CharacterAudioCategory.IdleMoving, idleIdx);
+                if (clip != null)
+                {
+                    _lastIdleClipIndex = idleIdx;
+                    float baseInterval = Plugin.CfgIdleAudioInterval != null ? Plugin.CfgIdleAudioInterval.Value : 20f;
+                    float minWait = Mathf.Max(4f, baseInterval * 0.65f);
+                    float maxWait = Mathf.Max(minWait + 2f, baseInterval * 1.35f);
+                    _nextIdleAudioTime = Time.unscaledTime + UnityEngine.Random.Range(minWait, maxWait);
+                    PlayVoiceClipInternal(clip, false);
+                    if (Plugin.Instance != null)
+                    {
+                        Plugin.Instance.BroadcastCharacterAudio(CharacterAudioCategory.IdleMoving, idleIdx);
+                    }
+                }
+            }
         }
 
         private void SyncVisualSettingsLive()
@@ -941,6 +1157,7 @@ namespace PhoebeChubbyPeakMod
 
         private void DestroyVrmInstance()
         {
+            _voiceAudioSource = null;
             if (_vrm != null)
             {
                 if (_vrm.InstanceMaterials != null)

@@ -48,7 +48,10 @@ $refs = @(
     (Join-Path $managedDir "UnityEngine.ImageConversionModule.dll"),
     (Join-Path $managedDir "UnityEngine.IMGUIModule.dll"),
     (Join-Path $managedDir "UnityEngine.TextRenderingModule.dll"),
-    (Join-Path $managedDir "UnityEngine.PhysicsModule.dll")
+    (Join-Path $managedDir "UnityEngine.PhysicsModule.dll"),
+    (Join-Path $managedDir "UnityEngine.AudioModule.dll"),
+    (Join-Path $managedDir "UnityEngine.UnityWebRequestModule.dll"),
+    (Join-Path $managedDir "UnityEngine.UnityWebRequestAudioModule.dll")
 )
 
 $argsList = @(
@@ -86,11 +89,29 @@ if (Test-Path $vrmDir) {
     }
 }
 
+$audioPhoebeSrc = Join-Path $workspaceDir "audio_phoebe"
+if (Test-Path $audioPhoebeSrc) {
+    $audioDst = Join-Path $distDir "audio_phoebe"
+    New-Item -ItemType Directory -Force -Path $audioDst | Out-Null
+    Get-ChildItem -Path $audioPhoebeSrc -File | Where-Object { $_.Extension -match '^\.(mp3|wav|ogg)$' } | ForEach-Object {
+        Copy-Item -Force $_.FullName (Join-Path $audioDst $_.Name)
+    }
+    Write-Host "Copied audio_phoebe assets to $audioDst"
+}
+
 Write-Host "Build succeeded: $outDll"
 
 if ($Install) {
     $pluginTarget = Join-Path $PeakDir "BepInEx\plugins\PhoebeChubbyPeakMod"
     New-Item -ItemType Directory -Force -Path $pluginTarget | Out-Null
-    Copy-Item -Force (Join-Path $distDir "*") $pluginTarget
+    Get-ChildItem -Path $distDir -File | ForEach-Object {
+        Copy-Item -Force $_.FullName (Join-Path $pluginTarget $_.Name)
+    }
+    $distAudio = Join-Path $distDir "audio_phoebe"
+    if (Test-Path $distAudio) {
+        $targetAudio = Join-Path $pluginTarget "audio_phoebe"
+        if (Test-Path $targetAudio) { Remove-Item -Recurse -Force $targetAudio }
+        Copy-Item -Recurse -Force $distAudio $targetAudio
+    }
     Write-Host "Installed mod to: $pluginTarget"
 }

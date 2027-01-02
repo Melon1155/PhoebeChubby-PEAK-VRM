@@ -11,7 +11,8 @@ A standalone BepInEx 5 mod for **PEAK** that lets you play as **PhoebeChubby (`�
 ### Features
 - **Multi-Character Switching (`F9`)**: Switch between **Phoebe (菲比啾比)** and **Nuonuo (弗糯糯)** live in-game (or drop any extra `.vrm` file into the plugin folder).
 - **English / 简体中文 UI**: Switch menu language anytime inside the `F9` panel (auto-detects Chinese system language by default).
-- **Per-Player Multiplayer Sync**: Friends who install this mod automatically see whichever character you choose in real time (e.g., you play as Phoebe while your friend plays as Nuonuo!).
+- **Per-Player Multiplayer Sync**: Friends who install this mod automatically see whichever character AND manual facial expression (`F7`) you choose in real time (e.g., you play as Phoebe while your friend plays as Nuonuo!).
+- **Phoebe 3D Character Audio**: When playing as Phoebe, plays ambient `phoebe*` voice lines while idle/moving and exclusive `phoeba*` screams when falling from height — synced in 3D proximity audio for nearby friends!
 - **Built-in VRM 1.0 / glTF 2.0 Loader**: Auto-calibrated bone retargeting, crisp anime Toon shading, MToon ink outlines, spring-bone hair/ribbon physics, auto-blink + voice chat lip-sync + facial expressions (`菲八`, `star eyes`, etc.), clean first-person arms & legs (full character visible in mirrors), and Passport preview.
 
 ### Quick Install for Friends (Drag & Drop)
@@ -29,10 +30,11 @@ Pre-tuned settings (`ModelScale = 2.0`, `ModelBrightness = 0.5`, `OutlineThickne
 | `F9` | Open live menu (switch Phoebe / Nuonuo, switch English / 简体中文, scale, brightness, outlines, first-person & multiplayer toggles) |
 
 ### Repository Structure
-- `PeakMod/src/` — C# source code (`Plugin.cs`, `VrmLoader.cs`, `VrmAvatarController.cs`, `VrmSpringBoneSolver.cs`, `VrmExpressionController.cs`)
+- `PeakMod/src/` — C# source code (`Plugin.cs`, `VrmLoader.cs`, `VrmAvatarController.cs`, `VrmSpringBoneSolver.cs`, `VrmExpressionController.cs`, `VrmAudioManager.cs`)
 - `PeakMod/build.ps1` — Compiles `PhoebeChubbyPeakMod.dll` directly against PEAK's Managed assemblies using Windows `csc.exe` (no extra SDK required)
 - `PeakMod/pack.ps1` — Packages the drag-and-drop zips into `Release/` (not committed; upload them to GitHub Releases) using the default config in `PeakMod/config/`
 - `VRM/` — Source VRM 1.0 avatars (`菲比啾比.vrm`, `糯糯.vrm`)
+- `audio_phoebe/` — Phoebe voice audio clips (`phoebe*` idle/moving, `phoeba*` falling)
 
 ---
 
@@ -43,7 +45,8 @@ Pre-tuned settings (`ModelScale = 2.0`, `ModelBrightness = 0.5`, `OutlineThickne
 ### 主要特性
 - **多角色实时切换 (`F9`)**：支持在游戏内随时切换 **菲比啾比 (Phoebe)** 与 **弗糯糯 (Nuonuo)**（也可直接将其他 `.vrm` 模型放入插件目录自动识别）。
 - **内置中英文双语界面**：`F9` 菜单顶部可直接切换 **简体中文 / English**（默认自动适配中文系统）。
-- **多人联机独立同步**：同房间内安装了本模组的好友可实时互相看到各自选择的角色（例如你选菲比、好友选糯糯，双方画面均可正常独立显示！）。
+- **多人联机独立同步**：同房间内安装了本模组的好友可实时互相看到各自选择的角色与手动表情（`F7`）（例如你选菲比、好友选糯糯，双方画面均可正常独立显示！）。
+- **菲比 3D 角色语音**：选择菲比时，待机/移动会随机播放 `phoebe*` 语音，从高处坠落时专属播放 `phoeba*` 坠落语音，并支持联机 3D 近距离空间同步！
 - **内置 VRM 1.0 / glTF 2.0 解析器**：自动骨骼重定向、清爽二次元平涂着色、MToon 描边、头发/飘带物理动骨、自动眨眼 + 语音口型同步 + 自定义表情（`菲八`、`星星眼` 等）、第一人称干净显示手臂与双腿（镜子中可完整显示全身与头部），并支持护照预览界面。
 
 ### 好友一键安装教程（直接拖入即可）
