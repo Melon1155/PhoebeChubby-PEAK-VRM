@@ -18,20 +18,10 @@ namespace PhoebeChubbyPeakMod
         private static readonly FieldInfo GodCamField = typeof(MainCameraMovement).GetField(
             "isGodCam", BindingFlags.Instance | BindingFlags.NonPublic | BindingFlags.Public);
 
-        private static readonly FieldInfo EmotingField = typeof(CharacterAnimations).GetField(
-            "emoting", BindingFlags.Instance | BindingFlags.NonPublic | BindingFlags.Public);
-
         private static bool IsGodCamActive(MainCameraMovement mcm)
         {
             if (mcm == null || GodCamField == null) return false;
             try { return (bool)GodCamField.GetValue(mcm); }
-            catch { return false; }
-        }
-
-        private static bool IsCharacterEmoting(CharacterAnimations anims)
-        {
-            if (anims == null || EmotingField == null) return false;
-            try { return (bool)EmotingField.GetValue(anims); }
             catch { return false; }
         }
 
@@ -70,17 +60,7 @@ namespace PhoebeChubbyPeakMod
         private bool _shadowStateApplied;
         private bool _lastAppliedOutlinesOn;
 
-        // Hands-on-hips offsets were tuned on Phoebe; other models scale them by their hip width.
-        // 0.0622 m = half the rest distance between Phoebe's upper-leg bones (measured from 菲比啾比.vrm).
-        private const float ReferenceHalfHipWidth = 0.0622f;
-        private float _hipWidthRatio = 1f;
         private readonly List<Renderer> _hatRendererBuffer = new List<Renderer>();
-
-        // Idle hands-on-hips state
-        private Vector3 _lastHipWorldPos;
-        private bool _hasLastHipPos;
-        private float _stationaryTimer;
-        private float _handsOnHipsWeight;
 
         private readonly Dictionary<Renderer, bool> _savedVanillaStates = new Dictionary<Renderer, bool>();
         private bool _vanillaHidden;
@@ -154,7 +134,6 @@ namespace PhoebeChubbyPeakMod
                 _toonModeInitialized = true;
                 _lastAppliedLayer = -1;
                 _shadowStateApplied = false;
-                _hipWidthRatio = ComputeHipWidthRatio(_vrm);
                 ApplyScale(Plugin.CfgModelScale.Value);
                 SyncLayerFromTarget();
                 _springSolver.Initialize(_vrm);
@@ -868,251 +847,10 @@ namespace PhoebeChubbyPeakMod
                 bm.VrmBone.rotation = bm.PeakBone.rotation * bm.RotationOffset;
             }
 
-            ApplyIdleHandsOnHips(scale, Time.deltaTime);
-
             UpdateFirstPersonFlags();
             SyncVisualSettingsLive();
             _springSolver.Step(Time.deltaTime, Plugin.CfgEnableSpringBones.Value);
             _exprController.Update(Time.deltaTime, _character, Plugin.CfgEnableExpressions.Value);
-        }
-
-        private bool ShouldDoHandsOnHips(float dt)
-        {
-            if (Plugin.CfgHandsOnHipsWhenIdle != null && !Plugin.CfgHandsOnHipsWhenIdle.Value)
-            {
-                return false;
-            }
-
-            // Passport dummy is always standing stationary — looks adorable with hands on hips!
-            if (_dummy != null)
-            {
-                return true;
-            }
-
-            if (_character == null || _character.data == null)
-            {
-                return false;
-            }
-
-            CharacterData d = _character.data;
-            if (d.dead || d.passedOut || d.fullyPassedOut) return false;
-            if (!d.isGrounded) return false;
-            if (d.currentRagdollControll < 0.7f) return false;
-            if (d.isClimbingAnything || d.isClimbing || d.isRopeClimbing || d.isVineClimbing) return false;
-            if (d.isReaching || d.IsCarryingCharacter || d.carrier != null) return false;
-            if (d.isCrouching) return false;
-            if (d.currentItem != null) return false;
-
-            if (_character.refs != null && _character.refs.animations != null && IsCharacterEmoting(_character.refs.animations))
-            {
-                return false;
-            }
-
-            // Check local input & physics velocity
-            if (d.worldMovementInput.sqrMagnitude > 0.02f) return false;
-            Vector3 horizVel = new Vector3(d.avarageVelocity.x, 0f, d.avarageVelocity.z);
-            if (horizVel.sqrMagnitude > 0.09f) return false;
-
-            // Also measure actual hip world displacement (works reliably for remote multiplayer characters too!)
-            Transform vrmHips;
-            if (_vrm.HumanoidBones.TryGetValue("hips", out vrmHips) && vrmHips != null)
-            {
-                Vector3 curPos = vrmHips.position;
-                if (_hasLastHipPos && dt > 0.0001f)
-                {
-                    Vector3 delta = curPos - _lastHipWorldPos;
-                    delta.y = 0f;
-                    float speed = delta.magnitude / dt;
-                    _lastHipWorldPos = curPos;
-                    if (speed > 0.25f) return false;
-                }
-                else
-                {
-                    _lastHipWorldPos = curPos;
-                    _hasLastHipPos = true;
-                }
-            }
-
-            return true;
-        }
-
-        private void ApplyIdleHandsOnHips(float scale, float dt)
-        {
-            if (_vrm == null || _vrm.HumanoidBones == null) return;
-
-            bool stationary = ShouldDoHandsOnHips(dt);
-            if (stationary)
-            {
-                _stationaryTimer += dt;
-            }
-            else
-            {
-                _stationaryTimer = 0f;
-            }
-
-            float targetWeight = (_dummy != null && stationary)
-                ? 1f
-                : ((stationary && _stationaryTimer >= 0.25f) ? 1f : 0f);
-
-            float blendSpeed = targetWeight > _handsOnHipsWeight ? 5.5f : 10.0f;
-            _handsOnHipsWeight = Mathf.MoveTowards(_handsOnHipsWeight, targetWeight, dt * blendSpeed);
-
-            if (_handsOnHipsWeight <= 0.001f) return;
-
-            // Smoothstep curve for natural ease-in/ease-out
-            float w = _handsOnHipsWeight * _handsOnHipsWeight * (3f - 2f * _handsOnHipsWeight);
-
-            Transform vrmHips;
-            Quaternion hipsRestRot;
-            if (!_vrm.HumanoidBones.TryGetValue("hips", out vrmHips) || vrmHips == null) return;
-            if (!_vrm.RestWorldRotations.TryGetValue("hips", out hipsRestRot)) hipsRestRot = Quaternion.identity;
-
-            // Character-aligned basis from current chest/hips orientation so arms follow torso cleanly
-            Transform basisBone = vrmHips;
-            Quaternion basisRestRot = hipsRestRot;
-            Transform vrmChest;
-            Quaternion chestRestRot;
-            if (_vrm.HumanoidBones.TryGetValue("chest", out vrmChest) && vrmChest != null &&
-                _vrm.RestWorldRotations.TryGetValue("chest", out chestRestRot))
-            {
-                basisBone = vrmChest;
-                basisRestRot = chestRestRot;
-            }
-
-            Quaternion charRot = basisBone.rotation * Quaternion.Inverse(basisRestRot);
-            Vector3 charRight = charRot * Vector3.right;
-            Vector3 charUp = charRot * Vector3.up;
-            Vector3 charFwd = charRot * Vector3.forward;
-
-            SolveArmHandsOnHip(
-                "leftShoulder", "leftUpperArm", "leftLowerArm", "leftHand",
-                -1f, scale, w, vrmHips.position, charRot, charRight, charUp, charFwd);
-
-            SolveArmHandsOnHip(
-                "rightShoulder", "rightUpperArm", "rightLowerArm", "rightHand",
-                +1f, scale, w, vrmHips.position, charRot, charRight, charUp, charFwd);
-        }
-
-        private void SolveArmHandsOnHip(
-            string shoulderName,
-            string upperName,
-            string lowerName,
-            string handName,
-            float side,
-            float scale,
-            float weight,
-            Vector3 hipsPos,
-            Quaternion charRot,
-            Vector3 charRight,
-            Vector3 charUp,
-            Vector3 charFwd)
-        {
-            Transform upperT, lowerT, handT;
-            if (!_vrm.HumanoidBones.TryGetValue(upperName, out upperT) || upperT == null) return;
-            if (!_vrm.HumanoidBones.TryGetValue(lowerName, out lowerT) || lowerT == null) return;
-            if (!_vrm.HumanoidBones.TryGetValue(handName, out handT) || handT == null) return;
-
-            Quaternion upperRestRot, lowerRestRot, handRestRot;
-            Vector3 upperRestPos, lowerRestPos, handRestPos;
-            if (!_vrm.RestWorldRotations.TryGetValue(upperName, out upperRestRot)) return;
-            if (!_vrm.RestWorldRotations.TryGetValue(lowerName, out lowerRestRot)) return;
-            if (!_vrm.RestWorldRotations.TryGetValue(handName, out handRestRot)) return;
-            if (!_vrm.RestWorldPositions.TryGetValue(upperName, out upperRestPos)) return;
-            if (!_vrm.RestWorldPositions.TryGetValue(lowerName, out lowerRestPos)) return;
-            if (!_vrm.RestWorldPositions.TryGetValue(handName, out handRestPos)) return;
-
-            // Relax shoulder cleanly toward neutral rest orientation so arms stay symmetrical
-            Transform shoulderT;
-            Quaternion shoulderRestRot;
-            if (_vrm.HumanoidBones.TryGetValue(shoulderName, out shoulderT) && shoulderT != null &&
-                _vrm.RestWorldRotations.TryGetValue(shoulderName, out shoulderRestRot))
-            {
-                Quaternion targetShoulderWorld = charRot * shoulderRestRot;
-                shoulderT.rotation = Quaternion.Slerp(shoulderT.rotation, targetShoulderWorld, weight);
-            }
-
-            Quaternion animUpperRot = upperT.rotation;
-            Quaternion animLowerRot = lowerT.rotation;
-            Quaternion animHandRot = handT.rotation;
-
-            Vector3 shoulderPos = upperT.position;
-            float upperLen = (lowerT.position - shoulderPos).magnitude;
-            float lowerLen = (handT.position - lowerT.position).magnitude;
-            if (upperLen < 1e-4f || lowerLen < 1e-4f) return;
-
-            // Place WRIST cleanly OUTSIDE Phoebe's waist/dress contour (dress max|X|=0.144 at Y=0.22,
-            // mitten extends 0.057m past wrist with radius 0.036m), slightly forward on the hip
-            // so the mittens kiss the outside of her hips with zero clipping into the dress!
-            // Sideways distance scales with this model's hip width (ratio is 1.0 for Phoebe).
-            Vector3 targetWristPos = hipsPos
-                + charRight * (side * 0.168f * _hipWidthRatio * scale)
-                + charUp * (0.038f * scale)
-                + charFwd * (0.038f * scale);
-
-            Vector3 toTarget = targetWristPos - shoulderPos;
-            float dist = toTarget.magnitude;
-            float minDist = Mathf.Abs(upperLen - lowerLen) + 0.002f * scale;
-            float maxDist = (upperLen + lowerLen) - 0.002f * scale;
-            if (dist < 1e-5f) return;
-            float clampedDist = Mathf.Clamp(dist, minDist, maxDist);
-
-            Vector3 targetDir = toTarget / dist;
-
-            // Pole vector flares elbows cleanly outward to the sides and slightly back for a natural akimbo shape
-            Vector3 poleHint = (charRight * (side * 1.0f) - charFwd * 0.28f + charUp * 0.12f).normalized;
-            Vector3 bendDir = poleHint - Vector3.Dot(poleHint, targetDir) * targetDir;
-            if (bendDir.sqrMagnitude < 1e-5f)
-            {
-                bendDir = charRight * side;
-            }
-            bendDir.Normalize();
-
-            // Law of cosines for exact elbow position
-            float cosAlpha = Mathf.Clamp(
-                (upperLen * upperLen + clampedDist * clampedDist - lowerLen * lowerLen) / (2f * upperLen * clampedDist),
-                -1f, 1f);
-            float sinAlpha = Mathf.Sqrt(Mathf.Max(0f, 1f - cosAlpha * cosAlpha));
-
-            Vector3 elbowPos = shoulderPos + (targetDir * cosAlpha + bendDir * sinAlpha) * upperLen;
-            Vector3 desUpperDir = (elbowPos - shoulderPos).normalized;
-
-            // Compute upper arm IK rotation from clean rest pose (prevents arm twist artifacts)
-            Quaternion restUpperWorld = charRot * upperRestRot;
-            Vector3 restUpperDir = (charRot * (lowerRestPos - upperRestPos)).normalized;
-            Quaternion ikUpperRot = Quaternion.FromToRotation(restUpperDir, desUpperDir) * restUpperWorld;
-
-            upperT.rotation = Quaternion.Slerp(animUpperRot, ikUpperRot, weight);
-
-            // Compute lower arm IK rotation pointing from actual elbow to hip wrist target
-            Vector3 restLowerDirInUpper = Quaternion.Inverse(upperRestRot) * (handRestPos - lowerRestPos).normalized;
-            Quaternion straightLowerWorld = ikUpperRot * (Quaternion.Inverse(upperRestRot) * lowerRestRot);
-            Vector3 straightLowerDir = (ikUpperRot * restLowerDirInUpper).normalized;
-            Vector3 desLowerDir = (targetWristPos - lowerT.position).normalized;
-            Quaternion ikLowerRot = Quaternion.FromToRotation(straightLowerDir, desLowerDir) * straightLowerWorld;
-
-            lowerT.rotation = Quaternion.Slerp(animLowerRot, ikLowerRot, weight);
-
-            // Aim mitten gently downward & slightly inward along the outer curve of the hip
-            // (so the palm rests against the outside of the hip instead of poking into the torso)
-            Quaternion alignedHandRot = ikLowerRot * (Quaternion.Inverse(lowerRestRot) * handRestRot);
-            Vector3 curHandDir = desLowerDir;
-            Vector3 desHandDir = (-charUp * 0.72f - charRight * (side * 0.45f) + charFwd * 0.52f).normalized;
-            Quaternion ikHandRot = Quaternion.FromToRotation(curHandDir, desHandDir) * alignedHandRot;
-            handT.rotation = Quaternion.Slerp(animHandRot, ikHandRot, weight);
-        }
-
-        private static float ComputeHipWidthRatio(VrmInstance vrm)
-        {
-            if (vrm == null || vrm.RestWorldPositions == null) return 1f;
-            Vector3 l, r;
-            if (!vrm.RestWorldPositions.TryGetValue("leftUpperLeg", out l) ||
-                !vrm.RestWorldPositions.TryGetValue("rightUpperLeg", out r))
-            {
-                return 1f;
-            }
-            float halfWidth = Mathf.Abs(l.x - r.x) * 0.5f;
-            if (halfWidth < 1e-4f) return 1f;
-            return Mathf.Clamp(halfWidth / ReferenceHalfHipWidth, 0.6f, 1.6f);
         }
 
         private void SyncVisualSettingsLive()

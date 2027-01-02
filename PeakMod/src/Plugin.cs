@@ -41,7 +41,6 @@ namespace PhoebeChubbyPeakMod
         public static ConfigEntry<bool> CfgHideLimbsInFirstPerson;
         public static ConfigEntry<bool> CfgEnableSpringBones;
         public static ConfigEntry<bool> CfgEnableExpressions;
-        public static ConfigEntry<bool> CfgHandsOnHipsWhenIdle;
         public static ConfigEntry<bool> CfgMultiplayerSync;
         public static ConfigEntry<bool> CfgReplaceAllPlayersLocally;
         public static ConfigEntry<bool> CfgReplacePassportDummy;
@@ -84,7 +83,7 @@ namespace PhoebeChubbyPeakMod
         private readonly HashSet<string> _loggedVrmFallbacks = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         private float _nextSyncCheckTime;
         private bool _guiOpen;
-        private Rect _guiRect = new Rect(24f, 24f, 365f, 655f);
+        private Rect _guiRect = new Rect(24f, 24f, 365f, 630f);
         private string _statusToast = "";
         private float _toastTimer;
         private Font _cjkFont;
@@ -160,8 +159,6 @@ namespace PhoebeChubbyPeakMod
                 "Simulate VRM 1.0 hair and ribbon spring-bone physics.");
             CfgEnableExpressions = Config.Bind("Animation", "EnableExpressions", true,
                 "Enable automatic blinking, voice chat lip-sync, and gameplay facial reactions.");
-            CfgHandsOnHipsWhenIdle = Config.Bind("Animation", "HandsOnHipsWhenIdle", true,
-                "Put the character's hands on their hips when standing stationary (empty-handed).");
 
             CfgMultiplayerSync = Config.Bind("Multiplayer", "MultiplayerSync", true,
                 "Sync your VRM state via Photon CustomProperties so friends with this mod see your chosen character.");
@@ -779,8 +776,6 @@ namespace PhoebeChubbyPeakMod
                 L(" Hair / Ribbon Spring Bones", " 头发 / 飘带物理动骨"));
             CfgEnableExpressions.Value = GUILayout.Toggle(CfgEnableExpressions.Value,
                 L(" Blink + Voice Lip-Sync + Reactions", " 自动眨眼 + 语音口型 + 状态表情"));
-            CfgHandsOnHipsWhenIdle.Value = GUILayout.Toggle(CfgHandsOnHipsWhenIdle.Value,
-                L(" Hands on Hips When Stationary", " 站立不动时自动叉腰"));
 
             bool sync = GUILayout.Toggle(CfgMultiplayerSync.Value,
                 L(" Multiplayer Sync (Friends w/ Mod)", " 联机同步（好友装同款 Mod 可互相看见）"));

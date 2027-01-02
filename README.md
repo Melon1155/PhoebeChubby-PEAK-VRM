@@ -12,14 +12,14 @@ A standalone BepInEx 5 mod for **PEAK** that lets you play as **PhoebeChubby (`�
 - **Multi-Character Switching (`F9`)**: Switch between **Phoebe (菲比啾比)** and **Nuonuo (弗糯糯)** live in-game (or drop any extra `.vrm` file into the plugin folder).
 - **English / 简体中文 UI**: Switch menu language anytime inside the `F9` panel (auto-detects Chinese system language by default).
 - **Per-Player Multiplayer Sync**: Friends who install this mod automatically see whichever character you choose in real time (e.g., you play as Phoebe while your friend plays as Nuonuo!).
-- **Built-in VRM 1.0 / glTF 2.0 Loader**: Auto-calibrated bone retargeting, crisp anime Toon shading, MToon ink outlines, spring-bone hair/ribbon physics, auto-blink + voice chat lip-sync + facial expressions (`菲八`, `star eyes`, etc.), hands-on-hips idle pose, clean first-person arms & legs (full character visible in mirrors), and Passport preview.
+- **Built-in VRM 1.0 / glTF 2.0 Loader**: Auto-calibrated bone retargeting, crisp anime Toon shading, MToon ink outlines, spring-bone hair/ribbon physics, auto-blink + voice chat lip-sync + facial expressions (`菲八`, `star eyes`, etc.), clean first-person arms & legs (full character visible in mirrors), and Passport preview.
 
 ### Quick Install for Friends (Drag & Drop)
 Grab a zip from the GitHub Releases page:
 - **Fresh vanilla PEAK (no BepInEx yet)**: Use `PhoebeChubbyPeakMod_AllInOne_DragIntoPEAK.zip` — extract all contents directly into your `PEAK` folder (next to `PEAK.exe`).
 - **Already have BepInEx 5**: Use `PhoebeChubbyPeakMod_ModOnly_DragIntoPEAK.zip` — drag the `BepInEx` folder into your `PEAK` folder and merge.
 
-Pre-tuned settings (`ModelScale = 2.0`, `ModelBrightness = 0.5`, `OutlineThickness = 1.0`, MToon outlines, crisp Toon shading, hands-on-hips idle pose, and multiplayer sync) are pre-included!
+Pre-tuned settings (`ModelScale = 2.0`, `ModelBrightness = 0.5`, `OutlineThickness = 1.0`, MToon outlines, crisp Toon shading, and multiplayer sync) are pre-included!
 
 ### In-Game Hotkeys
 | Key | Action |
@@ -44,14 +44,14 @@ Pre-tuned settings (`ModelScale = 2.0`, `ModelBrightness = 0.5`, `OutlineThickne
 - **多角色实时切换 (`F9`)**：支持在游戏内随时切换 **菲比啾比 (Phoebe)** 与 **弗糯糯 (Nuonuo)**（也可直接将其他 `.vrm` 模型放入插件目录自动识别）。
 - **内置中英文双语界面**：`F9` 菜单顶部可直接切换 **简体中文 / English**（默认自动适配中文系统）。
 - **多人联机独立同步**：同房间内安装了本模组的好友可实时互相看到各自选择的角色（例如你选菲比、好友选糯糯，双方画面均可正常独立显示！）。
-- **内置 VRM 1.0 / glTF 2.0 解析器**：自动骨骼重定向、清爽二次元平涂着色、MToon 描边、头发/飘带物理动骨、自动眨眼 + 语音口型同步 + 自定义表情（`菲八`、`星星眼` 等）、站立自动叉腰、第一人称干净显示手臂与双腿（镜子中可完整显示全身与头部），并支持护照预览界面。
+- **内置 VRM 1.0 / glTF 2.0 解析器**：自动骨骼重定向、清爽二次元平涂着色、MToon 描边、头发/飘带物理动骨、自动眨眼 + 语音口型同步 + 自定义表情（`菲八`、`星星眼` 等）、第一人称干净显示手臂与双腿（镜子中可完整显示全身与头部），并支持护照预览界面。
 
 ### 好友一键安装教程（直接拖入即可）
 在 GitHub Releases 页面下载对应压缩包：
 - **原版游戏（尚未安装 BepInEx）**：下载 `PhoebeChubbyPeakMod_AllInOne_DragIntoPEAK.zip`，将压缩包内全部文件直接解压并拖入 `PEAK` 游戏根目录（与 `PEAK.exe` 同级）。
 - **已安装 BepInEx 5**：下载 `PhoebeChubbyPeakMod_ModOnly_DragIntoPEAK.zip`，将压缩包内的 `BepInEx` 文件夹拖入 `PEAK` 游戏根目录并选择合并即可。
 
-默认已附带调校好的最佳参数（缩放 `2.0`、亮度 `0.5`、描边粗细 `1.0`、MToon 描边、二次元平涂着色、站立叉腰、多人联机同步），开箱即用！
+默认已附带调校好的最佳参数（缩放 `2.0`、亮度 `0.5`、描边粗细 `1.0`、MToon 描边、二次元平涂着色、多人联机同步），开箱即用！
 
 ### 游戏内快捷键
 | 按键 | 功能 |
