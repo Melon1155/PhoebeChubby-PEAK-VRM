@@ -14,14 +14,42 @@ namespace PhoebeChubbyPeakMod
     }
 
     /// <summary>
-    /// Loads and caches per-character audio clips from disk (e.g. audio_phoebe/*.mp3).
-    /// Clips starting with "phoebe" are played during idle/moving; clips starting with "phoeba"
-    /// are played exclusively when falling from height.
+    /// Loads and caches per-character audio clips from disk:
+    /// - 菲比啾比.vrm -> audio_phoebe/ (phoebe* idle/moving, phoeba* falling)
+    /// - 糯糯.vrm     -> audio_nuonuo/ (nuonuo_fall* falling, nuonuo* idle/moving)
     /// </summary>
     public static class VrmAudioManager
     {
-        private static readonly List<AudioClip> PhoebeIdleClips = new List<AudioClip>();
-        private static readonly List<AudioClip> PhoebeFallClips = new List<AudioClip>();
+        private class CharacterAudioBank
+        {
+            public readonly List<AudioClip> IdleClips = new List<AudioClip>();
+            public readonly List<AudioClip> FallClips = new List<AudioClip>();
+        }
+
+        private class AudioBankSpec
+        {
+            public string VrmFileName;
+            public string FolderName;
+            public string IdlePrefix;
+            public string FallPrefix;
+
+            public AudioBankSpec(string vrmFileName, string folderName, string idlePrefix, string fallPrefix)
+            {
+                VrmFileName = vrmFileName;
+                FolderName = folderName;
+                IdlePrefix = idlePrefix;
+                FallPrefix = fallPrefix;
+            }
+        }
+
+        private static readonly AudioBankSpec[] BankSpecs = new AudioBankSpec[]
+        {
+            new AudioBankSpec(Plugin.DefaultVrmFileName, "audio_phoebe", "phoebe", "phoeba"),
+            new AudioBankSpec("糯糯.vrm", "audio_nuonuo", "nuonuo", "nuonuo_fall")
+        };
+
+        private static readonly Dictionary<string, CharacterAudioBank> BanksByVrm =
+            new Dictionary<string, CharacterAudioBank>(StringComparer.OrdinalIgnoreCase);
 
         private static bool _loadStarted;
         private static bool _loadCompleted;
@@ -31,34 +59,49 @@ namespace PhoebeChubbyPeakMod
             get { return _loadCompleted; }
         }
 
+        private static CharacterAudioBank GetBank(string modelSourcePath)
+        {
+            if (string.IsNullOrEmpty(modelSourcePath)) return null;
+            string fileName = Path.GetFileName(modelSourcePath);
+            if (string.IsNullOrEmpty(fileName)) return null;
+            CharacterAudioBank bank;
+            if (BanksByVrm.TryGetValue(fileName, out bank)) return bank;
+            return null;
+        }
+
         public static bool SupportsAudioForModel(string modelSourcePath)
         {
-            if (string.IsNullOrEmpty(modelSourcePath)) return false;
-            string fileName = Path.GetFileName(modelSourcePath);
-            return string.Equals(fileName, Plugin.DefaultVrmFileName, StringComparison.OrdinalIgnoreCase);
+            CharacterAudioBank bank = GetBank(modelSourcePath);
+            return bank != null && (bank.IdleClips.Count > 0 || bank.FallClips.Count > 0);
         }
 
-        public static int GetClipCount(CharacterAudioCategory category)
+        public static int GetClipCount(string modelSourcePath, CharacterAudioCategory category)
         {
+            CharacterAudioBank bank = GetBank(modelSourcePath);
+            if (bank == null) return 0;
             return category == CharacterAudioCategory.Falling
-                ? PhoebeFallClips.Count
-                : PhoebeIdleClips.Count;
+                ? bank.FallClips.Count
+                : bank.IdleClips.Count;
         }
 
-        public static AudioClip GetClip(CharacterAudioCategory category, int index)
+        public static AudioClip GetClip(string modelSourcePath, CharacterAudioCategory category, int index)
         {
+            CharacterAudioBank bank = GetBank(modelSourcePath);
+            if (bank == null) return null;
             List<AudioClip> list = category == CharacterAudioCategory.Falling
-                ? PhoebeFallClips
-                : PhoebeIdleClips;
+                ? bank.FallClips
+                : bank.IdleClips;
             if (index < 0 || index >= list.Count) return null;
             return list[index];
         }
 
-        public static int PickRandomClipIndex(CharacterAudioCategory category, int lastIndex)
+        public static int PickRandomClipIndex(string modelSourcePath, CharacterAudioCategory category, int lastIndex)
         {
+            CharacterAudioBank bank = GetBank(modelSourcePath);
+            if (bank == null) return -1;
             List<AudioClip> list = category == CharacterAudioCategory.Falling
-                ? PhoebeFallClips
-                : PhoebeIdleClips;
+                ? bank.FallClips
+                : bank.IdleClips;
             int count = list.Count;
             if (count <= 0) return -1;
             if (count == 1) return 0;
@@ -75,58 +118,67 @@ namespace PhoebeChubbyPeakMod
         {
             if (_loadStarted || runner == null || string.IsNullOrEmpty(pluginDir)) return;
             _loadStarted = true;
-            runner.StartCoroutine(LoadPhoebeAudioRoutine(pluginDir));
+            runner.StartCoroutine(LoadAllBanksRoutine(pluginDir));
         }
 
-        private static IEnumerator LoadPhoebeAudioRoutine(string pluginDir)
+        private static IEnumerator LoadAllBanksRoutine(string pluginDir)
         {
-            string audioDir = Path.Combine(pluginDir, "audio_phoebe");
-            if (!Directory.Exists(audioDir))
+            for (int b = 0; b < BankSpecs.Length; b++)
             {
-                Plugin.Log.LogInfo("[VrmAudioManager] No audio_phoebe folder found at '" + audioDir + "'; Phoebe voice lines disabled.");
-                _loadCompleted = true;
-                yield break;
-            }
-
-            string[] files = Directory.GetFiles(audioDir, "*.*", SearchOption.TopDirectoryOnly);
-            Array.Sort(files, StringComparer.OrdinalIgnoreCase);
-
-            List<string> idlePaths = new List<string>();
-            List<string> fallPaths = new List<string>();
-
-            for (int i = 0; i < files.Length; i++)
-            {
-                string path = files[i];
-                AudioType audioType = GetAudioType(path);
-                if (audioType == AudioType.UNKNOWN) continue;
-
-                string nameNoExt = Path.GetFileNameWithoutExtension(path);
-                if (string.IsNullOrEmpty(nameNoExt)) continue;
-
-                if (nameNoExt.StartsWith("phoeba", StringComparison.OrdinalIgnoreCase))
+                AudioBankSpec spec = BankSpecs[b];
+                string audioDir = Path.Combine(pluginDir, spec.FolderName);
+                if (!Directory.Exists(audioDir))
                 {
-                    fallPaths.Add(path);
+                    Plugin.Log.LogInfo("[VrmAudioManager] No '" + spec.FolderName + "' folder found; skipping audio for " + spec.VrmFileName + ".");
+                    continue;
                 }
-                else if (nameNoExt.StartsWith("phoebe", StringComparison.OrdinalIgnoreCase))
+
+                CharacterAudioBank bank = new CharacterAudioBank();
+                BanksByVrm[spec.VrmFileName] = bank;
+
+                string[] files = Directory.GetFiles(audioDir, "*.*", SearchOption.TopDirectoryOnly);
+                Array.Sort(files, StringComparer.OrdinalIgnoreCase);
+
+                List<string> idlePaths = new List<string>();
+                List<string> fallPaths = new List<string>();
+
+                for (int i = 0; i < files.Length; i++)
                 {
-                    idlePaths.Add(path);
+                    string path = files[i];
+                    if (GetAudioType(path) == AudioType.UNKNOWN) continue;
+
+                    string nameNoExt = Path.GetFileNameWithoutExtension(path);
+                    if (string.IsNullOrEmpty(nameNoExt)) continue;
+
+                    // Check FallPrefix first so "nuonuo_fall_*" matches falling before "nuonuo*"
+                    if (!string.IsNullOrEmpty(spec.FallPrefix) &&
+                        nameNoExt.StartsWith(spec.FallPrefix, StringComparison.OrdinalIgnoreCase))
+                    {
+                        fallPaths.Add(path);
+                    }
+                    else if (!string.IsNullOrEmpty(spec.IdlePrefix) &&
+                             nameNoExt.StartsWith(spec.IdlePrefix, StringComparison.OrdinalIgnoreCase))
+                    {
+                        idlePaths.Add(path);
+                    }
                 }
-            }
 
-            for (int i = 0; i < idlePaths.Count; i++)
-            {
-                yield return LoadSingleClip(idlePaths[i], PhoebeIdleClips);
-            }
+                for (int i = 0; i < idlePaths.Count; i++)
+                {
+                    yield return LoadSingleClip(idlePaths[i], bank.IdleClips);
+                }
 
-            for (int i = 0; i < fallPaths.Count; i++)
-            {
-                yield return LoadSingleClip(fallPaths[i], PhoebeFallClips);
+                for (int i = 0; i < fallPaths.Count; i++)
+                {
+                    yield return LoadSingleClip(fallPaths[i], bank.FallClips);
+                }
+
+                Plugin.Log.LogInfo(string.Format(
+                    "[VrmAudioManager] Loaded {0} ({1}): {2} idle/moving clips ({3}*), {4} fall clips ({5}*).",
+                    spec.VrmFileName, spec.FolderName, bank.IdleClips.Count, spec.IdlePrefix, bank.FallClips.Count, spec.FallPrefix));
             }
 
             _loadCompleted = true;
-            Plugin.Log.LogInfo(string.Format(
-                "[VrmAudioManager] Loaded Phoebe audio: {0} idle/moving clips (phoebe*), {1} fall clips (phoeba*).",
-                PhoebeIdleClips.Count, PhoebeFallClips.Count));
         }
 
         private static IEnumerator LoadSingleClip(string filePath, List<AudioClip> targetList)

@@ -64,9 +64,15 @@ namespace PhoebeChubbyPeakMod
 
         // Character voice audio state (Phoebe only for now)
         private AudioSource _voiceAudioSource;
+        private AudioEchoFilter _voiceEchoFilter;
+        private AudioReverbFilter _voiceReverbFilter;
+        private bool _isFallScreamActive;
+        private float _fallScreamElapsed;
+        private float _fallScreamStartPitch = 1.0f;
+        private float _fallScreamEndTime;
+        private int _fallClipsPlayedThisFall;
         private float _airPeakY;
         private bool _wasAirborne;
-        private bool _playedFallAudioThisFall;
         private float _nextFallAudioTime;
         private float _nextIdleAudioTime;
         private float _lastAudioHipY;
@@ -872,6 +878,8 @@ namespace PhoebeChubbyPeakMod
         private void SetupVoiceAudioSource()
         {
             _voiceAudioSource = null;
+            _voiceEchoFilter = null;
+            _voiceReverbFilter = null;
             if (_vrm == null || _vrm.RootObject == null || _character == null) return;
 
             Transform anchor = _vrm.RootObject.transform;
@@ -884,24 +892,54 @@ namespace PhoebeChubbyPeakMod
             _voiceAudioSource = anchor.gameObject.AddComponent<AudioSource>();
             _voiceAudioSource.playOnAwake = false;
             _voiceAudioSource.loop = false;
-            _voiceAudioSource.rolloffMode = AudioRolloffMode.Linear;
-            _voiceAudioSource.minDistance = 3f;
-            _voiceAudioSource.maxDistance = 35f;
-            _voiceAudioSource.dopplerLevel = _character.IsLocal ? 0f : 0.35f;
+            _voiceAudioSource.rolloffMode = AudioRolloffMode.Logarithmic;
+            _voiceAudioSource.minDistance = 2.5f;
+            _voiceAudioSource.maxDistance = 60f;
+            _voiceAudioSource.dopplerLevel = _character.IsLocal ? 0f : 0.7f;
             _voiceAudioSource.spatialBlend = _character.IsLocal ? 0.2f : 1.0f;
             _voiceAudioSource.volume = Plugin.CfgAudioVolume != null ? Plugin.CfgAudioVolume.Value : 0.75f;
+
+            // Canyon echo + mountain reverb enabled exclusively during falling phoeba* screams (Wilhelm scream effect)
+            _voiceEchoFilter = anchor.gameObject.AddComponent<AudioEchoFilter>();
+            _voiceEchoFilter.delay = 210f;
+            _voiceEchoFilter.decayRatio = 0.56f;
+            _voiceEchoFilter.dryMix = 1.0f;
+            _voiceEchoFilter.wetMix = 0.58f;
+            _voiceEchoFilter.enabled = false;
+
+            _voiceReverbFilter = anchor.gameObject.AddComponent<AudioReverbFilter>();
+            _voiceReverbFilter.reverbPreset = AudioReverbPreset.Mountains;
+            _voiceReverbFilter.enabled = false;
         }
 
         private void ResetAudioTracking()
         {
             _wasAirborne = false;
-            _playedFallAudioThisFall = false;
+            _fallClipsPlayedThisFall = 0;
+            _isFallScreamActive = false;
+            _fallScreamElapsed = 0f;
+            _fallScreamStartPitch = 1.0f;
+            _lastIdleClipIndex = -1;
+            _lastFallClipIndex = -1;
             _hasLastAudioHipY = false;
             _nextIdleAudioTime = Time.unscaledTime + UnityEngine.Random.Range(8f, 16f);
+            SetFallScreamFilters(false);
+        }
+
+        private void SetFallScreamFilters(bool enabled)
+        {
+            if (_voiceEchoFilter != null) _voiceEchoFilter.enabled = enabled;
+            if (_voiceReverbFilter != null) _voiceReverbFilter.enabled = enabled;
+            if (!enabled && _voiceAudioSource != null)
+            {
+                _voiceAudioSource.pitch = 1.0f;
+            }
         }
 
         private void StopCharacterAudio()
         {
+            _isFallScreamActive = false;
+            SetFallScreamFilters(false);
             if (_voiceAudioSource != null && _voiceAudioSource.isPlaying)
             {
                 _voiceAudioSource.Stop();
@@ -919,13 +957,15 @@ namespace PhoebeChubbyPeakMod
             }
             if (!VrmAudioManager.IsReady || !VrmAudioManager.SupportsAudioForModel(_vrm.Asset.SourcePath)) return;
 
-            AudioClip clip = VrmAudioManager.GetClip(category, clipIndex);
+            AudioClip clip = VrmAudioManager.GetClip(_vrm.Asset.SourcePath, category, clipIndex);
             if (clip == null) return;
 
-            PlayVoiceClipInternal(clip, category == CharacterAudioCategory.Falling);
+            bool isFalling = (category == CharacterAudioCategory.Falling);
+            float startPitch = (isFalling && _isFallScreamActive) ? 0.86f : 1.0f;
+            PlayVoiceClipInternal(clip, isFalling, isFalling, startPitch);
         }
 
-        private void PlayVoiceClipInternal(AudioClip clip, bool interruptCurrent)
+        private void PlayVoiceClipInternal(AudioClip clip, bool interruptCurrent, bool wilhelmFallEffect, float startPitch)
         {
             if (clip == null) return;
             if (_voiceAudioSource == null) SetupVoiceAudioSource();
@@ -940,13 +980,61 @@ namespace PhoebeChubbyPeakMod
             float vol = Plugin.CfgAudioVolume != null ? Mathf.Clamp(Plugin.CfgAudioVolume.Value, 0f, 1.5f) : 0.75f;
             _voiceAudioSource.volume = vol;
             _voiceAudioSource.spatialBlend = (_character != null && _character.IsLocal) ? 0.2f : 1.0f;
+            _voiceAudioSource.pitch = startPitch;
             _voiceAudioSource.clip = clip;
+
+            if (wilhelmFallEffect)
+            {
+                _isFallScreamActive = true;
+                _fallScreamElapsed = 0f;
+                _fallScreamStartPitch = startPitch;
+                _fallScreamEndTime = Time.unscaledTime + (clip.length / Mathf.Max(0.5f, startPitch)) + 2.4f;
+                SetFallScreamFilters(true);
+            }
+            else
+            {
+                _isFallScreamActive = false;
+                SetFallScreamFilters(false);
+            }
+
             _voiceAudioSource.Play();
+        }
+
+        private void UpdateFallScreamEffect(float dt)
+        {
+            if (!_isFallScreamActive || _voiceAudioSource == null) return;
+
+            _fallScreamElapsed += dt;
+            AudioClip clip = _voiceAudioSource.clip;
+
+            if (_voiceAudioSource.isPlaying && clip != null)
+            {
+                if (Plugin.CfgAudioVolume != null)
+                {
+                    _voiceAudioSource.volume = Mathf.Clamp(Plugin.CfgAudioVolume.Value, 0f, 1.5f);
+                }
+
+                // Always let the full phoeba* clip finish playing (even after landing),
+                // stretching the trailing vowel with a downward Wilhelm cliff-fall pitch bend
+                float progress = clip.length > 0.05f ? (_voiceAudioSource.time / clip.length) : 1f;
+                if (progress > 0.28f)
+                {
+                    float t = Mathf.Clamp01((progress - 0.28f) / 0.72f);
+                    float targetPitch = Mathf.Lerp(_fallScreamStartPitch, Mathf.Max(0.68f, _fallScreamStartPitch - 0.28f), t);
+                    _voiceAudioSource.pitch = Mathf.Lerp(_voiceAudioSource.pitch, targetPitch, Mathf.Clamp01(dt * 8f));
+                }
+                _fallScreamEndTime = Mathf.Max(_fallScreamEndTime, Time.unscaledTime + 1.8f);
+            }
+            else if (Time.unscaledTime >= _fallScreamEndTime)
+            {
+                _isFallScreamActive = false;
+                SetFallScreamFilters(false);
+            }
         }
 
         private void UpdateCharacterAudio(float dt)
         {
-            if (_character == null || !_character.IsLocal || _character.data == null) return;
+            if (_character == null || _character.data == null) return;
             if (_vrm == null || _vrm.Asset == null) return;
 
             bool audioEnabled = Plugin.CfgEnableCharacterAudio != null && Plugin.CfgEnableCharacterAudio.Value;
@@ -956,7 +1044,12 @@ namespace PhoebeChubbyPeakMod
                 return;
             }
 
-            if (_voiceAudioSource != null && Plugin.CfgAudioVolume != null)
+            // Update Wilhelm fall pitch/echo envelope for BOTH local and remote players
+            UpdateFallScreamEffect(dt);
+
+            if (!_character.IsLocal) return;
+
+            if (_voiceAudioSource != null && !_isFallScreamActive && Plugin.CfgAudioVolume != null)
             {
                 _voiceAudioSource.volume = Mathf.Clamp(Plugin.CfgAudioVolume.Value, 0f, 1.5f);
             }
@@ -965,7 +1058,7 @@ namespace PhoebeChubbyPeakMod
             if (d.dead || d.passedOut || d.fullyPassedOut)
             {
                 _wasAirborne = false;
-                _playedFallAudioThisFall = false;
+                _fallClipsPlayedThisFall = 0;
                 return;
             }
 
@@ -987,13 +1080,13 @@ namespace PhoebeChubbyPeakMod
 
             bool isClimbingOrCarried = d.isClimbingAnything || d.isClimbing || d.isRopeClimbing || d.isVineClimbing || d.carrier != null;
 
-            // 1. Falling detection -> exclusively play phoeba* clips
+            // 1. Falling detection -> exclusively play phoeba* clips with Wilhelm pitch-stretch & mountain echo
             if (!d.isGrounded && !isClimbingOrCarried)
             {
                 if (!_wasAirborne)
                 {
                     _wasAirborne = true;
-                    _playedFallAudioThisFall = false;
+                    _fallClipsPlayedThisFall = 0;
                     _airPeakY = Mathf.Max(curY, d.lastGroundedHeight);
                 }
                 else if (curY > _airPeakY)
@@ -1005,23 +1098,32 @@ namespace PhoebeChubbyPeakMod
                 float minDrop = Plugin.CfgFallAudioMinHeight != null ? Plugin.CfgFallAudioMinHeight.Value : 4.0f;
                 float downSpeed = Mathf.Max(-d.avarageVelocity.y, measuredDownSpeed);
 
-                if (!_playedFallAudioThisFall &&
+                bool shouldStartFirstScream = (_fallClipsPlayedThisFall == 0) &&
                     dropHeight >= minDrop &&
                     downSpeed >= 4.5f &&
-                    Time.unscaledTime >= _nextFallAudioTime)
+                    Time.unscaledTime >= _nextFallAudioTime;
+
+                // If still plummeting down a tall cliff after the first phoeba* clip ends, chain one extended continuation
+                bool shouldChainContinuation = (_fallClipsPlayedThisFall == 1) &&
+                    (_voiceAudioSource == null || !_voiceAudioSource.isPlaying) &&
+                    dropHeight >= (minDrop + 5.0f) &&
+                    downSpeed >= 5.5f;
+
+                if (shouldStartFirstScream || shouldChainContinuation)
                 {
-                    int clipIdx = VrmAudioManager.PickRandomClipIndex(CharacterAudioCategory.Falling, _lastFallClipIndex);
+                    int clipIdx = VrmAudioManager.PickRandomClipIndex(_vrm.Asset.SourcePath, CharacterAudioCategory.Falling, _lastFallClipIndex);
                     if (clipIdx >= 0)
                     {
-                        AudioClip clip = VrmAudioManager.GetClip(CharacterAudioCategory.Falling, clipIdx);
+                        AudioClip clip = VrmAudioManager.GetClip(_vrm.Asset.SourcePath, CharacterAudioCategory.Falling, clipIdx);
                         if (clip != null)
                         {
+                            float startPitch = shouldChainContinuation ? 0.86f : 1.0f;
                             _lastFallClipIndex = clipIdx;
-                            _playedFallAudioThisFall = true;
+                            _fallClipsPlayedThisFall++;
                             _nextFallAudioTime = Time.unscaledTime + 2.5f;
                             // Delay next idle chatter after a fall scream
                             _nextIdleAudioTime = Time.unscaledTime + UnityEngine.Random.Range(10f, 20f);
-                            PlayVoiceClipInternal(clip, true);
+                            PlayVoiceClipInternal(clip, true, true, startPitch);
                             if (Plugin.Instance != null)
                             {
                                 Plugin.Instance.BroadcastCharacterAudio(CharacterAudioCategory.Falling, clipIdx);
@@ -1034,11 +1136,12 @@ namespace PhoebeChubbyPeakMod
 
             // Landed or climbing: reset fall state
             _wasAirborne = false;
-            _playedFallAudioThisFall = false;
+            _fallClipsPlayedThisFall = 0;
 
             // 2. Idle / moving ambient voice -> exclusively play phoebe* clips
             if (isClimbingOrCarried) return;
             if (Plugin.CfgEnableIdleAudio != null && !Plugin.CfgEnableIdleAudio.Value) return;
+            if (_isFallScreamActive) return;
             if (_voiceAudioSource != null && _voiceAudioSource.isPlaying) return;
             if (Time.unscaledTime < _nextIdleAudioTime) return;
 
@@ -1049,10 +1152,10 @@ namespace PhoebeChubbyPeakMod
                 return;
             }
 
-            int idleIdx = VrmAudioManager.PickRandomClipIndex(CharacterAudioCategory.IdleMoving, _lastIdleClipIndex);
+            int idleIdx = VrmAudioManager.PickRandomClipIndex(_vrm.Asset.SourcePath, CharacterAudioCategory.IdleMoving, _lastIdleClipIndex);
             if (idleIdx >= 0)
             {
-                AudioClip clip = VrmAudioManager.GetClip(CharacterAudioCategory.IdleMoving, idleIdx);
+                AudioClip clip = VrmAudioManager.GetClip(_vrm.Asset.SourcePath, CharacterAudioCategory.IdleMoving, idleIdx);
                 if (clip != null)
                 {
                     _lastIdleClipIndex = idleIdx;
@@ -1060,7 +1163,7 @@ namespace PhoebeChubbyPeakMod
                     float minWait = Mathf.Max(4f, baseInterval * 0.65f);
                     float maxWait = Mathf.Max(minWait + 2f, baseInterval * 1.35f);
                     _nextIdleAudioTime = Time.unscaledTime + UnityEngine.Random.Range(minWait, maxWait);
-                    PlayVoiceClipInternal(clip, false);
+                    PlayVoiceClipInternal(clip, false, false, 1.0f);
                     if (Plugin.Instance != null)
                     {
                         Plugin.Instance.BroadcastCharacterAudio(CharacterAudioCategory.IdleMoving, idleIdx);
@@ -1158,6 +1261,9 @@ namespace PhoebeChubbyPeakMod
         private void DestroyVrmInstance()
         {
             _voiceAudioSource = null;
+            _voiceEchoFilter = null;
+            _voiceReverbFilter = null;
+            _isFallScreamActive = false;
             if (_vrm != null)
             {
                 if (_vrm.InstanceMaterials != null)

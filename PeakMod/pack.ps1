@@ -118,9 +118,11 @@ function Populate-ModFiles($targetRoot, $readmeText) {
     foreach ($vf in $vrmFiles) {
         Copy-Item -Force $vf.FullName (Join-Path $plugDir $vf.Name)
     }
-    $audioSrc = Join-Path $distPluginDir "audio_phoebe"
-    if (Test-Path $audioSrc) {
-        Copy-Item -Recurse -Force $audioSrc (Join-Path $plugDir "audio_phoebe")
+    foreach ($audioFolder in @("audio_phoebe", "audio_nuonuo")) {
+        $audioSrc = Join-Path $distPluginDir $audioFolder
+        if (Test-Path $audioSrc) {
+            Copy-Item -Recurse -Force $audioSrc (Join-Path $plugDir $audioFolder)
+        }
     }
     [System.IO.File]::WriteAllText((Join-Path $confDir "com.nazhivka.peak.phoebechubby.cfg"), $cleanCfg, [System.Text.Encoding]::UTF8)
     [System.IO.File]::WriteAllText((Join-Path $targetRoot "README.txt"), $readmeText, [System.Text.Encoding]::UTF8)

@@ -89,14 +89,17 @@ if (Test-Path $vrmDir) {
     }
 }
 
-$audioPhoebeSrc = Join-Path $workspaceDir "audio_phoebe"
-if (Test-Path $audioPhoebeSrc) {
-    $audioDst = Join-Path $distDir "audio_phoebe"
-    New-Item -ItemType Directory -Force -Path $audioDst | Out-Null
-    Get-ChildItem -Path $audioPhoebeSrc -File | Where-Object { $_.Extension -match '^\.(mp3|wav|ogg)$' } | ForEach-Object {
-        Copy-Item -Force $_.FullName (Join-Path $audioDst $_.Name)
+foreach ($audioFolder in @("audio_phoebe", "audio_nuonuo")) {
+    $audioSrc = Join-Path $workspaceDir $audioFolder
+    if (Test-Path $audioSrc) {
+        $audioDst = Join-Path $distDir $audioFolder
+        if (Test-Path $audioDst) { Remove-Item -Recurse -Force $audioDst }
+        New-Item -ItemType Directory -Force -Path $audioDst | Out-Null
+        Get-ChildItem -Path $audioSrc -File | Where-Object { $_.Extension -match '^\.(mp3|wav|ogg)$' } | ForEach-Object {
+            Copy-Item -Force $_.FullName (Join-Path $audioDst $_.Name)
+        }
+        Write-Host "Copied $audioFolder assets to $audioDst"
     }
-    Write-Host "Copied audio_phoebe assets to $audioDst"
 }
 
 Write-Host "Build succeeded: $outDll"
@@ -107,11 +110,13 @@ if ($Install) {
     Get-ChildItem -Path $distDir -File | ForEach-Object {
         Copy-Item -Force $_.FullName (Join-Path $pluginTarget $_.Name)
     }
-    $distAudio = Join-Path $distDir "audio_phoebe"
-    if (Test-Path $distAudio) {
-        $targetAudio = Join-Path $pluginTarget "audio_phoebe"
-        if (Test-Path $targetAudio) { Remove-Item -Recurse -Force $targetAudio }
-        Copy-Item -Recurse -Force $distAudio $targetAudio
+    foreach ($audioFolder in @("audio_phoebe", "audio_nuonuo")) {
+        $distAudio = Join-Path $distDir $audioFolder
+        if (Test-Path $distAudio) {
+            $targetAudio = Join-Path $pluginTarget $audioFolder
+            if (Test-Path $targetAudio) { Remove-Item -Recurse -Force $targetAudio }
+            Copy-Item -Recurse -Force $distAudio $targetAudio
+        }
     }
     Write-Host "Installed mod to: $pluginTarget"
 }

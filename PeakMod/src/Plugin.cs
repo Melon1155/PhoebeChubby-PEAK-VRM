@@ -20,7 +20,7 @@ namespace PhoebeChubbyPeakMod
     {
         public const string PluginGuid = "com.nazhivka.peak.phoebechubby";
         public const string PluginName = "PhoebeChubby VRM Character";
-        public const string PluginVersion = "1.3.0";
+        public const string PluginVersion = "1.4.0";
         private const string PhotonPropKey = "PhoebeChubbyVRM";
         private const byte PhotonAudioEventCode = 173;
 
@@ -170,14 +170,14 @@ namespace PhoebeChubbyPeakMod
                 "Enable automatic blinking, voice chat lip-sync, and gameplay facial reactions.");
 
             CfgEnableCharacterAudio = Config.Bind("Audio", "EnableCharacterAudio", true,
-                "Enable character voice audio (currently Phoebe: phoebe* for idle/moving, phoeba* when falling).");
+                "Enable character voice audio (Phoebe: audio_phoebe, Nuonuo: audio_nuonuo).");
             CfgEnableIdleAudio = Config.Bind("Audio", "EnableIdleAudio", true,
-                "Play random idle/moving voice lines (phoebe*) periodically.");
+                "Play random idle/moving voice lines periodically.");
             CfgAudioVolume = Config.Bind("Audio", "AudioVolume", 0.75f,
                 new ConfigDescription("Volume multiplier for character voice lines.",
                     new AcceptableValueRange<float>(0.0f, 1.5f)));
             CfgFallAudioMinHeight = Config.Bind("Audio", "FallAudioMinHeight", 4.0f,
-                new ConfigDescription("Minimum fall drop height in meters before triggering falling audio (phoeba*).",
+                new ConfigDescription("Minimum fall drop height in meters before triggering falling voice audio.",
                     new AcceptableValueRange<float>(1.5f, 15.0f)));
             CfgIdleAudioInterval = Config.Bind("Audio", "IdleAudioInterval", 20.0f,
                 new ConfigDescription("Average seconds between idle/moving voice lines.",
@@ -885,7 +885,7 @@ namespace PhoebeChubbyPeakMod
 
             GUILayout.Space(4f);
             CfgEnableCharacterAudio.Value = GUILayout.Toggle(CfgEnableCharacterAudio.Value,
-                L(" Character Voice Audio (Phoebe)", " 角色语音（菲比）"));
+                L(" Character Voice Audio (Phoebe / Nuonuo)", " 角色语音（菲比 / 糯糯）"));
             if (CfgEnableCharacterAudio.Value)
             {
                 CfgEnableIdleAudio.Value = GUILayout.Toggle(CfgEnableIdleAudio.Value,
